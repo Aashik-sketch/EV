@@ -1,0 +1,12 @@
+{
+  "name": "jarvis-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "J.A.R.V.I.S. - a fast, voice-first personal AI assistant for the browser, with an optional local companion for desktop control.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node companion/jarvis-companion.mjs",
+    "test": "node --test tests/"
+  }
+}

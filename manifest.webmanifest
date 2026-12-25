@@ -1,0 +1,10 @@
+{
+  "name": "J.A.R.V.I.S.",
+  "short_name": "JARVIS",
+  "description": "Fast, voice-first personal AI assistant",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#04080d",
+  "theme_color": "#04080d",
+  "icons": [{ "src": "/assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
