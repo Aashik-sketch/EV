@@ -21,7 +21,7 @@ export const companion = {
   },
 
   async call(action, body = {}) {
-    if (!state.ok && !(await this.check())) throw new Error('The JARVIS companion is not running. Start it with: npm start');
+    if (!state.ok && !(await this.check())) throw new Error('The EV companion is not running. Start it with: npm start');
     const r = await fetch(this.base() + '/bridge/' + action, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000),
     });

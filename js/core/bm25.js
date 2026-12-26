@@ -1,7 +1,7 @@
 // Tiny BM25 search index used for long-term conversational memory.
 const STOP = new Set(('a an the is are was were be been being to of and or in on at for with by from it its this that these those '
   + 'what which who whom how why when where do does did i you me my mine your yours we our us he she they them his her their '
-  + 'can could would should will shall may might must please jarvis tell about just so very really also then than there here '
+  + 'can could would should will shall may might must please jarvis ev tell about just so very really also then than there here '
   + 'am not no yes ok okay hey hi hello want need like get got make made let lets give show').split(' '));
 
 function stem(w) {

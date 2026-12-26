@@ -85,7 +85,7 @@ export function addUser(text) {
 export function addAssistant(meta = '') {
   const body = h('div', { class: 'bubble' });
   const metaEl = h('div', { class: 'meta', text: meta });
-  const el = h('div', { class: 'msg jarvis streaming' }, h('div', { class: 'who', text: 'JARVIS' }), body, metaEl);
+  const el = h('div', { class: 'msg ev streaming' }, h('div', { class: 'who', text: 'E.V.' }), body, metaEl);
   log().append(el);
   scroll();
   let raw = '';

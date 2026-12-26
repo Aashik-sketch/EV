@@ -1,7 +1,8 @@
 // Long-term memory in IndexedDB: every message, learned facts, notes, reminders, aliases and an answer cache.
 import { BM25 } from './core/bm25.js';
 
-const DB = 'jarvis';
+const DB = 'ev';
+const MAX_MESSAGES = 6000; // about 2 MB: old messages are pruned so storage stays small
 const STORES = ['messages', 'facts', 'notes', 'reminders', 'kv', 'cache'];
 let db = null;
 const index = new BM25();
@@ -39,6 +40,11 @@ export const memory = {
   async init() {
     db = await open();
     const msgs = await all('messages');
+    if (msgs.length > MAX_MESSAGES) {
+      const drop = msgs.slice(0, msgs.length - MAX_MESSAGES);
+      await tx('messages', 'readwrite', (st) => Promise.all(drop.map((m) => req2p(st.delete(m.id)))));
+      msgs.splice(0, drop.length);
+    }
     for (const m of msgs.slice(-4000)) index.add('m' + m.id, m.text, { kind: 'msg', role: m.role, ts: m.ts });
     this.facts = await all('facts');
     for (const f of this.facts) index.add('f' + f.id, f.text, { kind: 'fact', ts: f.ts });
@@ -137,6 +143,16 @@ export const memory = {
     return r && Date.now() - r.ts < 864e5 ? r : null;
   },
   cachePut(q, answer, provider) { return put('cache', { id: normQ(q), answer, provider, ts: Date.now() }); },
+
+  // Your own phrasings, used to retrain the intent network.
+  async addExample(text, intent) {
+    const ex = await this.get('examples', []);
+    const t = String(text).toLowerCase().trim().slice(0, 120);
+    if (!t || ex.some((e) => e.text === t && e.intent === intent)) return ex.length;
+    ex.push({ text: t, intent, weight: 3, ts: Date.now() });
+    await this.set('examples', ex.slice(-500));
+    return ex.length;
+  },
 
   notes: () => all('notes'),
   addNote: (text) => put('notes', { text, ts: Date.now() }),

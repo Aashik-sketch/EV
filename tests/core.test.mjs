@@ -13,6 +13,7 @@ const NOW = new Date(2026, 0, 15, 14, 0, 0); // 15 Jan 2026, 2:00 pm local
 
 test('commands are understood without AI', () => {
   assert.deepEqual(parseIntent('Hey Jarvis, open Spotify please'), { type: 'open', target: 'spotify' });
+  assert.deepEqual(parseIntent('Hey EV, open Spotify'), { type: 'open', target: 'spotify' });
   assert.equal(parseIntent('close chrome').type, 'close');
   assert.deepEqual(parseIntent('search for black holes on youtube'), { type: 'search', query: 'black holes', engine: 'youtube' });
   assert.deepEqual(parseIntent('play lofi beats on spotify'), { type: 'play', query: 'lofi beats', on: 'spotify' });
@@ -21,7 +22,7 @@ test('commands are understood without AI', () => {
   assert.equal(parseIntent('type Hello World').text, 'Hello World');
   assert.equal(parseIntent("what's on my calendar tomorrow").day, 'tomorrow');
   assert.equal(parseIntent('build a neural network for spiral data').concept, 'spiral data');
-  assert.equal(parseIntent('analyse my screen').type, 'vision');
+  assert.equal(parseIntent('analyse my screen').type, 'lens');
   assert.equal(parseIntent('research papers on graph neural networks').focus, 'papers');
   assert.equal(parseIntent('what is 25 times 4').value, 100);
   assert.equal(parseIntent('who invented the telephone').factual, true);

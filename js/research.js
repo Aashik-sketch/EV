@@ -1,5 +1,8 @@
 // Multi-source research: web, Wikipedia, papers (OpenAlex, arXiv, Crossref), books, YouTube, GitHub, Hacker News.
 import { apiBase } from './companion.js';
+import { settings } from './settings.js';
+
+const polite = () => (settings.get().email ? '&mailto=' + encodeURIComponent(settings.get().email) : '');
 
 const T = 6500;
 const get = (url) => fetch(url, { signal: AbortSignal.timeout(T) }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
@@ -21,7 +24,7 @@ const SOURCES = {
   },
   papers: async (q) => {
     const [oa, ax] = await Promise.allSettled([
-      get(`https://api.openalex.org/works?search=${encodeURIComponent(q)}&per-page=6&sort=relevance_score:desc&select=title,publication_year,cited_by_count,doi,id,primary_location,abstract_inverted_index,authorships`),
+      get(`https://api.openalex.org/works?search=${encodeURIComponent(q)}&per-page=6&sort=relevance_score:desc&select=title,publication_year,cited_by_count,doi,id,primary_location,abstract_inverted_index,authorships${polite()}`),
       get(`${apiBase()}/api/research?source=arxiv&q=${encodeURIComponent(q)}`),
     ]);
     const out = [];
@@ -59,16 +62,51 @@ const SOURCES = {
     const j = await get(`https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&sort=stars&per_page=5`);
     return (j.items || []).map((r) => ({ title: r.full_name, url: r.html_url, snippet: cut(r.description || ''), meta: `★ ${r.stargazers_count.toLocaleString()} · ${r.language || ''}` }));
   },
+  images: async (q) => {
+    const j = await get(`https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q + ' filetype:bitmap|drawing')}&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=320&format=json&origin=*`);
+    return Object.values(j.query?.pages || {}).map((p) => {
+      const ii = p.imageinfo?.[0] || {};
+      return { title: p.title.replace(/^File:/, '').replace(/\.[a-z]+$/i, ''), url: ii.descriptionurl, thumb: ii.thumburl, meta: strip(ii.extmetadata?.LicenseShortName?.value || 'Wikimedia Commons') };
+    }).filter((x) => x.thumb);
+  },
+  // Researchers who publish most-cited work on the topic: count authorships across the top papers.
+  professors: async (q) => {
+    const j = await get(`https://api.openalex.org/works?search=${encodeURIComponent(q)}&per-page=40&sort=cited_by_count:desc&select=authorships,cited_by_count,title${polite()}`);
+    const by = new Map();
+    for (const w of j.results || []) for (const a of (w.authorships || []).slice(0, 4)) {
+      const id = a.author?.id;
+      if (!id || !a.author.display_name) continue;
+      const e = by.get(id) || { name: a.author.display_name, inst: a.institutions?.[0]?.display_name || '', cites: 0, papers: [] };
+      e.cites += w.cited_by_count || 0;
+      if (e.papers.length < 2) e.papers.push(w.title);
+      by.set(id, e);
+    }
+    return [...by.values()].sort((a, b) => b.cites - a.cites).slice(0, 6).map((e) => ({
+      title: e.name, url: `https://scholar.google.com/citations?view_op=search_authors&mauthors=${encodeURIComponent(e.name)}`,
+      meta: `${e.inst || 'Institution unknown'} · ${e.cites.toLocaleString()} citations on this topic`, snippet: e.papers.filter(Boolean).map((t) => '“' + cut(t, 90) + '”').join('  '), person: e,
+    }));
+  },
+  courses: async (q) => {
+    const e = encodeURIComponent(q);
+    return [
+      { title: `NPTEL lectures: ${q}`, url: `https://www.google.com/search?q=site%3Anptel.ac.in+${e}`, meta: 'IIT professors, free' },
+      { title: `MIT OpenCourseWare: ${q}`, url: `https://ocw.mit.edu/search/?q=${e}`, meta: 'MIT course notes, problem sets, lectures' },
+      { title: `Khan Academy: ${q}`, url: `https://www.khanacademy.org/search?page_search_query=${e}`, meta: 'Short lessons with practice' },
+      { title: `Coursera: ${q}`, url: `https://www.coursera.org/search?query=${e}`, meta: 'University courses (audit free)' },
+      { title: `3Blue1Brown style visual: ${q}`, url: `https://www.youtube.com/results?search_query=${encodeURIComponent(q + ' visual intuition')}`, meta: 'Visual explanations' },
+    ];
+  },
   discussions: async (q) => {
     const j = await get(`https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(q)}&tags=story&hitsPerPage=5`);
     return (j.hits || []).filter((h) => h.title).map((h) => ({ title: h.title, url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`, snippet: '', meta: `Hacker News · ${h.points} points · ${h.num_comments} comments` }));
   },
 };
 
-export const GROUPS = { web: 'Web', wiki: 'Wikipedia', papers: 'Research papers', books: 'Books', videos: 'YouTube', code: 'GitHub', discussions: 'Discussions' };
+export const GROUPS = { web: 'Google & web', wiki: 'Wikipedia', papers: 'Research papers', videos: 'YouTube', books: 'Books', images: 'Visual data', professors: 'Professors & experts', courses: 'Courses', code: 'GitHub', discussions: 'Discussions' };
 
 export async function research(query, focus = 'all', onGroup) {
-  const pick = focus === 'papers' ? ['papers', 'wiki', 'web', 'videos'] : focus === 'books' ? ['books', 'wiki', 'web'] : focus === 'videos' ? ['videos', 'web'] : Object.keys(SOURCES);
+  const pick = focus === 'papers' ? ['papers', 'professors', 'wiki', 'web', 'videos'] : focus === 'books' ? ['books', 'wiki', 'web'] : focus === 'videos' ? ['videos', 'web']
+    : focus === 'lens' ? ['web', 'wiki', 'papers', 'videos', 'books', 'images', 'professors', 'courses'] : ['web', 'wiki', 'papers', 'videos', 'books', 'images', 'code', 'discussions'];
   const groups = {};
   await Promise.allSettled(pick.map(async (k) => {
     try {
@@ -83,6 +121,6 @@ export async function research(query, focus = 'all', onGroup) {
 // Numbered source list for the AI to synthesise from. The text is untrusted data.
 export function sourcesForPrompt(groups, max = 12) {
   const list = [];
-  for (const k of ['wiki', 'papers', 'web', 'books', 'videos', 'code', 'discussions']) for (const it of groups[k] || []) list.push({ ...it, group: GROUPS[k] });
+  for (const k of ['wiki', 'papers', 'web', 'books', 'videos', 'code', 'discussions', 'professors']) for (const it of groups[k] || []) list.push({ ...it, group: GROUPS[k] });
   return list.slice(0, max);
 }

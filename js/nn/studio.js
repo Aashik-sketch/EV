@@ -102,7 +102,7 @@ export async function openStudio(concept = '') {
   const btnBuild = h('button', { class: 'primary', text: 'Build & train', onclick: () => build() });
   const btnStop = h('button', { text: 'Stop', onclick: () => worker?.postMessage({ cmd: 'stop' }) });
   const btnCode = h('button', { text: 'Export PyTorch', onclick: () => { if (!spec) return; navigator.clipboard.writeText(exportPyTorch(spec)); toast('PyTorch code copied to clipboard.'); } });
-  const btnJson = h('button', { text: 'Download weights', onclick: () => { if (!last) return; const a = h('a', { download: 'jarvis-network.json' }); a.href = URL.createObjectURL(new Blob([JSON.stringify({ spec: { title: spec.title, features: spec.data.features, classes: spec.data.classes, norm: spec.data.norm }, model: last })], { type: 'application/json' })); a.click(); } });
+  const btnJson = h('button', { text: 'Download weights', onclick: () => { if (!last) return; const a = h('a', { download: 'ev-network.json' }); a.href = URL.createObjectURL(new Blob([JSON.stringify({ spec: { title: spec.title, features: spec.data.features, classes: spec.data.classes, norm: spec.data.norm }, model: last })], { type: 'application/json' })); a.click(); } });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') build(); });
   const body = h('div', { class: 'studio' },
     h('div', { class: 'row' }, input, btnBuild, btnStop), presets, status,

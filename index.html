@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="jarvis-app" content="1">
-<meta name="theme-color" content="#04080d">
-<meta name="description" content="J.A.R.V.I.S. — a fast, voice-first personal AI assistant.">
-<title>J.A.R.V.I.S.</title>
+<meta name="ev-app" content="2">
+<meta name="theme-color" content="#060912">
+<meta name="description" content="E.V. — a voice-first AI study partner that lives in your laptop and phone.">
+<title>E.V.</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/jarvis.css">
+<link rel="apple-touch-icon" href="/assets/icon.svg">
+<link rel="stylesheet" href="/css/ev.css">
 <link rel="modulepreload" href="/js/app.js">
 <script type="module" src="/js/app.js"></script>
 </head>
@@ -17,42 +18,35 @@
 <div class="bg" aria-hidden="true"></div>
 
 <header class="top">
-  <div class="brand"><span class="logo">J.A.R.V.I.S.</span><small>Just A Rather Very Intelligent System</small></div>
+  <div class="brand"><span class="logo">E.V.</span><small>suit intelligence · study partner</small></div>
   <div class="chips">
+    <div class="chip" id="chip-wake"><i></i><span>Wake</span></div>
     <div class="chip" id="chip-ai"><i></i><span>AI</span></div>
     <div class="chip" id="chip-bridge"><i></i><span>Web only</span></div>
     <div class="chip" id="chip-cal"><i></i><span>Calendar</span></div>
     <div class="chip" id="chip-battery"><i></i><span>—</span></div>
-    <button class="iconbtn" id="btn-settings" title="Settings" aria-label="Settings">
-      <svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8.9-2.4-1.9-.3a7.4 7.4 0 0 1-.7 1.7l1.1 1.6-1.9 1.9-1.6-1.1a7.4 7.4 0 0 1-1.7.7l-.3 1.9h-2.7l-.3-1.9a7.4 7.4 0 0 1-1.7-.7l-1.6 1.1-1.9-1.9 1.1-1.6a7.4 7.4 0 0 1-.7-1.7l-1.9-.3v-2.7l1.9-.3c.2-.6.4-1.2.7-1.7L4.7 6.6l1.9-1.9 1.6 1.1c.5-.3 1.1-.5 1.7-.7l.3-1.9h2.7l.3 1.9c.6.2 1.2.4 1.7.7l1.6-1.1 1.9 1.9-1.1 1.6c.3.5.5 1.1.7 1.7l1.9.3v2.7Z"/></svg>
-    </button>
+    <button class="iconbtn" id="btn-settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8.9-2.4-1.9-.3a7.4 7.4 0 0 1-.7 1.7l1.1 1.6-1.9 1.9-1.6-1.1a7.4 7.4 0 0 1-1.7.7l-.3 1.9h-2.7l-.3-1.9a7.4 7.4 0 0 1-1.7-.7l-1.6 1.1-1.9-1.9 1.1-1.6a7.4 7.4 0 0 1-.7-1.7l-1.9-.3v-2.7l1.9-.3c.2-.6.4-1.2.7-1.7L4.7 6.6l1.9-1.9 1.6 1.1c.5-.3 1.1-.5 1.7-.7l.3-1.9h2.7l.3 1.9c.6.2 1.2.4 1.7.7l1.6-1.1 1.9 1.9-1.1 1.6c.3.5.5 1.1.7 1.7l1.9.3v2.7Z"/></svg></button>
   </div>
 </header>
 
 <main class="stage">
   <aside class="hud left">
-    <section class="panel clockpanel"><div id="clock" class="clock">--:--</div><div id="date" class="dim"></div></section>
+    <section class="panel"><div id="clock" class="clock">--:--</div><div id="date" class="dim"></div></section>
     <section class="panel"><h3>Weather</h3><div id="weather" class="weather"><small class="dim">Loading…</small></div></section>
-    <section class="panel"><h3>Next event</h3><div id="next-event"></div></section>
+    <section class="panel"><h3>Next event</h3><div id="next-event"></div><small class="dim">Reminders 10 min before</small></section>
     <section class="panel"><h3>Reminders &amp; timers</h3><ul id="reminders" class="list"></ul></section>
+    <section class="panel"><h3>Study</h3><div id="study-state" class="dim">No session</div><button id="btn-study" class="ghost wide">Start / stop session</button></section>
   </aside>
 
   <section class="core">
-    <div class="reactor" aria-hidden="true">
-      <svg viewBox="0 0 200 200">
-        <defs>
-          <radialGradient id="coreGrad"><stop offset="0" class="s0"/><stop offset=".45" class="s1"/><stop offset="1" class="s2"/></radialGradient>
-        </defs>
-        <g class="ring r1"><circle cx="100" cy="100" r="95"/></g>
-        <g class="ring r2"><circle cx="100" cy="100" r="86"/></g>
-        <g class="ring r3"><circle cx="100" cy="100" r="76"/></g>
-        <g class="ring r4"><circle cx="100" cy="100" r="64"/></g>
-        <g class="ring r5"><circle cx="100" cy="100" r="54"/></g>
-        <circle class="core-glow" cx="100" cy="100" r="46" fill="url(#coreGrad)"/>
-        <circle class="core-dot" cx="100" cy="100" r="24"/>
-        <g class="tri"><path d="M100 70 L126 115 L74 115 Z"/></g>
+    <div class="suit" aria-hidden="true">
+      <canvas id="holo" class="holo"></canvas>
+      <svg class="mask" viewBox="0 0 400 200">
+        <g class="webs"><path d="M200 0 V200 M0 100 H400 M40 0 L360 200 M360 0 L40 200"/><circle cx="200" cy="100" r="40"/><circle cx="200" cy="100" r="80"/><circle cx="200" cy="100" r="125"/></g>
+        <path class="lens l" d="M180 88 C150 40 92 22 40 34 C46 92 92 140 166 132 C180 120 186 104 180 88 Z"/>
+        <path class="lens r" d="M220 88 C250 40 308 22 360 34 C354 92 308 140 234 132 C220 120 214 104 220 88 Z"/>
       </svg>
-      <button id="mic" class="micbtn" aria-label="Talk to JARVIS"></button>
+      <button id="mic" class="micbtn" aria-label="Talk to E.V."></button>
     </div>
     <div id="state-label" class="state">STANDBY</div>
     <div id="live" class="live" aria-live="polite"></div>
@@ -60,36 +54,32 @@
     <div id="log" class="log" aria-live="polite"></div>
   </section>
 
-  <aside class="hud right">
-    <section class="panel">
-      <h3>Modules</h3>
-      <div class="modules">
-        <button id="btn-research" class="mod"><b>Research</b><small>Papers · books · videos · web</small></button>
-        <button id="btn-vision" class="mod"><b>Vision</b><small>Analyse your screen</small></button>
-        <button id="btn-neural" class="mod"><b>Neural Studio</b><small>Build a network in seconds</small></button>
-        <button id="btn-memory" class="mod"><b>Memory</b><small>What I've learned</small></button>
-        <button id="btn-calendar" class="mod"><b>Calendar</b><small>Today and tomorrow</small></button>
-      </div>
-    </section>
-    <section class="panel">
-      <h3>Try saying</h3>
-      <div class="suggest">
-        <button data-say="Good morning">Good morning</button>
-        <button data-say="Open Spotify and YouTube">Open Spotify and YouTube</button>
-        <button data-say="What's on my calendar today">What's on my calendar?</button>
-        <button data-say="Remind me to drink water in 20 minutes">Remind me in 20 minutes…</button>
-        <button data-say="Build a neural network for spiral data">Build a neural network for spirals</button>
-        <button data-say="Research papers on transformers in computer vision">Research transformer papers</button>
-        <button data-say="Think deeply about why ice floats on water">Deep think: why does ice float?</button>
-        <button data-say="Play interstellar soundtrack on youtube">Play Interstellar soundtrack</button>
-      </div>
-    </section>
+  <aside class="tower" aria-label="Modules">
+    <div class="floor"><i>01</i><b>Lens</b><p>Analyse what you highlighted or screenshotted, side by side with Google, papers, YouTube, books, images and professors.</p><button id="btn-lens">Open Lens</button></div>
+    <div class="floor"><i>02</i><b>Read aloud</b><p>Reads a page or selection with the sentence highlighted. Click any sentence to explain it.</p><button id="btn-read">Read page</button></div>
+    <div class="floor"><i>03</i><b>Tough questions</b><p>Conceptual questions with clues, like a friend who won't just tell you.</p><button id="btn-quiz">Quiz me</button></div>
+    <div class="floor"><i>04</i><b>Daily training</b><p>Your weakest concept, an out-of-the-box puzzle, and a first-principles challenge.</p><button id="btn-daily">Train me</button></div>
+    <div class="floor"><i>05</i><b>Concept network</b><p>Topics as neurons: two pointers, sliding window… brighter as you master them.</p><button id="btn-cnet">Arrays network</button></div>
+    <div class="floor"><i>06</i><b>Data detective</b><p>Finds outliers, sudden shifts and physically impossible values in your data.</p><button id="btn-data">Open lab</button></div>
+    <div class="floor"><i>07</i><b>Create</b><p>Images and narrated explainer videos on any topic.</p><button id="btn-create">Create</button></div>
+    <div class="floor"><i>08</i><b>Sub-agents</b><p>Researcher, analyst, skeptic and teacher work in parallel on hard tasks.</p><button id="btn-agents">Assemble</button></div>
+    <div class="floor"><i>09</i><b>Neural studio</b><p>Build and train a real neural network for a dataset in seconds.</p><button id="btn-studio">Open studio</button></div>
+    <div class="floor"><i>10</i><b>Memory</b><p>Everything EV has learned about you.</p><button id="btn-memory">Open memory</button></div>
+    <div class="floor"><i>11</i><b>Calendar</b><p>Today and tomorrow from Google Calendar.</p><button id="btn-calendar">Open calendar</button></div>
+    <div class="floor try"><i>⟡</i><b>Try saying</b>
+      <button data-say="Train me">"Train me"</button>
+      <button data-say="Make a nn of arrays">"Make a nn of arrays"</button>
+      <button data-say="Connect entropy and information">"Connect entropy and information"</button>
+      <button data-say="Quiz me on sliding window">"Quiz me on sliding window"</button>
+      <button data-say="Open bluetooth settings">"Open Bluetooth settings"</button>
+      <button data-say="Think deeply about why ice floats">"Think deeply about why ice floats"</button>
+    </div>
   </aside>
 </main>
 
 <footer class="bar">
   <form id="cmdform" class="cmd" autocomplete="off">
-    <input id="cmd" placeholder="Press ` and speak — or type a command" aria-label="Command">
+    <input id="cmd" placeholder='Say "Hey EV", press `, or type — English or தமிழ்' aria-label="Command">
     <button type="button" id="deep" class="ghost" title="Plan, solve and verify before answering">Deep think</button>
     <button type="submit" class="send" aria-label="Send">➤</button>
   </form>
@@ -105,47 +95,62 @@
 <dialog id="settings" class="dlg">
   <header><h2>Settings</h2><button id="settings-close" class="iconbtn" aria-label="Close">×</button></header>
   <div class="dlg-body settings">
-    <fieldset><legend>You</legend>
-      <label>Your name <input data-k="name" placeholder="How JARVIS addresses you"></label>
-      <label>Speech language <select data-k="lang"><option value="en-IN">English (India)</option><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="ta-IN">Tamil</option><option value="hi-IN">Hindi</option></select></label>
-      <label>Voice <select id="voice-select" data-k="voiceName"></select></label>
+    <fieldset><legend>You and EV</legend>
+      <label>Your name <input data-k="name" placeholder="What should EV call you?"></label>
+      <label>Personality <select data-k="persona"><option value="buddy">Buddy (friend and partner)</option><option value="coach">Coach (demanding)</option><option value="professor">Professor (first principles)</option></select></label>
+      <label>Reply language <select data-k="lang"><option value="auto">Automatic (Tamil when you speak Tamil)</option><option value="en">English</option><option value="ta">தமிழ் Tamil</option></select></label>
+      <label>Listening language <select data-k="speechLang"><option value="en-IN">English (India) — understands Tanglish</option><option value="ta-IN">தமிழ் Tamil</option><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option></select></label>
+      <label>English voice <select id="voice-select" data-k="voiceName"></select></label>
+      <label>Tamil voice <select id="voice-select-ta" data-k="voiceNameTa"></select></label>
       <label>Speaking speed <input type="number" step="0.05" min="0.6" max="1.8" data-k="rate"></label>
       <label class="check"><input type="checkbox" data-k="speak"> Speak replies</label>
-      <label class="check"><input type="checkbox" data-k="followUp"> Keep listening for a follow-up after I answer a voice question</label>
+      <label class="check"><input type="checkbox" data-k="followUp"> Keep listening for a follow-up after a voice answer</label>
+      <button type="button" id="test-voice" class="ghost">Test voices</button>
+    </fieldset>
+    <fieldset><legend>Hey EV and hotkey</legend>
+      <label>"Hey EV" wake word <select data-k="wake"><option value="auto">Auto: on when charging or battery above 40%</option><option value="on">Always on</option><option value="off">Off (push to talk only)</option></select></label>
+      <p class="dim">The wake word keeps the microphone open but only runs speech recognition when it hears speech. On-device recognition keeps audio on your laptop.</p>
+      <button type="button" id="ondevice-btn" class="ghost">Install on-device speech recognition</button>
       <label>Talk key <button type="button" id="hotkey-btn" class="ghost"></button></label>
       <label>Pause before I answer (ms) <input type="number" step="50" min="400" max="2500" data-k="endpointMs"></label>
-      <button type="button" id="test-voice" class="ghost">Test voice</button>
     </fieldset>
-    <fieldset><legend>AI brain (all optional, all free tiers)</legend>
-      <p class="dim">Keys are stored only in this browser and sent only to that provider. Groq is the fastest. With no key, JARVIS uses the free keyless provider and instant Wikipedia/DuckDuckGo answers.</p>
-      <label>Groq key <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">get one free</a> <input type="password" data-k="keys.groq" placeholder="gsk_…"></label>
-      <label>Gemini key <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">get one free</a> <input type="password" data-k="keys.gemini" placeholder="AIza…"></label>
-      <label>OpenRouter key <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">get one free</a> <input type="password" data-k="keys.openrouter" placeholder="sk-or-…"></label>
-      <label>Groq model <input data-k="models.groq"></label>
-      <label>Gemini model <input data-k="models.gemini"></label>
-      <label>OpenRouter model <input data-k="models.openrouter"></label>
-      <label class="check"><input type="checkbox" data-k="race"> Race the two fastest providers and use whichever answers first</label>
+    <fieldset><legend>AI brain: free keys, rotated automatically</legend>
+      <p class="dim">Paste one or more keys per provider, separated by commas, or just say "save key" and paste it. EV learns which keys answer fastest, rests any that hit their daily limit, and answers without AI (like Google Assistant) when everything is slow.</p>
+      <label>Groq <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">free key</a> <input type="password" data-k="keys.groq" placeholder="gsk_…, gsk_…"></label>
+      <label>Cerebras <a href="https://cloud.cerebras.ai" target="_blank" rel="noopener noreferrer">free key</a> <input type="password" data-k="keys.cerebras" placeholder="csk-…"></label>
+      <label>Gemini <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">free key</a> <input type="password" data-k="keys.gemini" placeholder="AIza…"></label>
+      <label>Mistral <a href="https://console.mistral.ai/api-keys" target="_blank" rel="noopener noreferrer">free key</a> <input type="password" data-k="keys.mistral"></label>
+      <label>OpenRouter <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">free key</a> <input type="password" data-k="keys.openrouter" placeholder="sk-or-…"></label>
+      <label>Claude (paid, optional) <a href="https://console.anthropic.com" target="_blank" rel="noopener noreferrer">key</a> <input type="password" data-k="keys.anthropic" placeholder="sk-ant-…"></label>
+      <label class="check"><input type="checkbox" data-k="race"> Race the two fastest and use whichever answers first</label>
       <label>Switch to an instant answer if the AI is slower than (ms) <input type="number" step="100" min="500" max="6000" data-k="fastBudgetMs"></label>
-      <label class="check"><input type="checkbox" data-k="usePollinations"> Free keyless AI (Pollinations, about 1 question per 45 s)</label>
-      <label class="check"><input type="checkbox" data-k="useOllama"> Local Ollama on this laptop</label>
-      <label>Ollama model <input data-k="models.ollama"></label>
-      <label class="check"><input type="checkbox" data-k="autoLearn"> Learn facts about me from our conversations</label>
+      <label class="check"><input type="checkbox" data-k="usePollinations"> Free keyless AI (about one question per 45 s)</label>
+      <label class="check"><input type="checkbox" data-k="useOllama"> Local Ollama</label>
+      <label class="check"><input type="checkbox" data-k="autoLearn"> Learn about me from our conversations</label>
+      <button type="button" id="stats-btn" class="ghost">Show provider learning</button>
+      <details><summary>Models</summary>
+        <label>Groq <input data-k="models.groq"></label><label>Cerebras <input data-k="models.cerebras"></label><label>Gemini <input data-k="models.gemini"></label>
+        <label>Mistral <input data-k="models.mistral"></label><label>OpenRouter <input data-k="models.openrouter"></label><label>Claude <input data-k="models.anthropic"></label><label>Ollama <input data-k="models.ollama"></label>
+      </details>
     </fieldset>
     <fieldset><legend>Desktop companion</legend>
-      <p class="dim">Needed to open and quit apps, type into other apps, control music and volume, and take silent screenshots. Run <code>npm start</code> in the jarvis folder.</p>
+      <p class="dim">Opens and quits apps and settings, types into other apps, grabs highlighted text, takes screenshots and controls music. Run <code>npm start</code> in the EV folder.</p>
       <label>Companion address <input data-k="companionUrl"></label>
       <button type="button" id="test-bridge" class="ghost">Test connection</button>
     </fieldset>
-    <fieldset><legend>Calendar</legend>
+    <fieldset><legend>Calendar and study</legend>
       <label>Google Calendar secret iCal address <input type="password" data-k="icsUrl" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></label>
       <label>Remind me this many minutes before events <input type="number" min="1" max="120" data-k="leadMinutes"></label>
       <button type="button" id="notif-btn" class="ghost">Enable desktop notifications</button>
+      <label>Apps that count as distractions during study <input data-k="distractions"></label>
+      <label>Email for research APIs (optional, faster paper search) <input type="email" data-k="email"></label>
     </fieldset>
-    <fieldset><legend>Place and power</legend>
+    <fieldset><legend>Place, look and power</legend>
       <label>City for weather <input data-k="city"></label>
       <label>Latitude <input type="number" step="0.0001" data-k="lat"></label>
       <label>Longitude <input type="number" step="0.0001" data-k="lon"></label>
       <button type="button" id="locate" class="ghost">Use my location</button>
+      <label class="check"><input type="checkbox" data-k="hologram"> Hologram (draws only while EV is active)</label>
       <label>Low-power mode <select data-k="lowPower"><option value="auto">Auto (on battery below 30%)</option><option value="on">Always on</option><option value="off">Off</option></select></label>
     </fieldset>
   </div>

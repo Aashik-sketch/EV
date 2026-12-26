@@ -1,21 +1,57 @@
 {
   "manifest_version": 3,
-  "name": "J.A.R.V.I.S. Hotkey",
-  "version": "1.0.0",
-  "description": "One key, anywhere on your Mac: talk to your J.A.R.V.I.S. tab, even when Chrome is in the background.",
+  "name": "E.V. Suit Link",
+  "version": "2.0.0",
+  "description": "One key from anywhere: talk to E.V., analyse what you highlighted, or have a page read aloud.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwYPONwcUFA4r8D/ZMNYoPmGkwTRvkBovSz7x4F4mMJ1QSgJ9sx3fzXQW8NlntwbF4kQjphME38T+S1iOc7/zi0TZs+1QFUBLzEUpuA0jpn9LEzG3072zepkiDodNk7560H6ff4BBpsrVWq2AQ9eeynho6H0UxMUWAreB3Rd3mzAUPcpZsgcnWikgMCvle8LBtKhkCB3bKznRuY2FMS7RYL1yXwDygSeekg0WQLVbYc3Cwmr+QEKR1DKQnuGFp4aOFBVR78Avknal7NDbGIgbN2EtT4QkjqF8Ehg8saRLX1xkJJ8ZEpoo275YukAYKNL8aAfjvAZ7GvFnkjzv1G7hawIDAQAB",
-  "background": { "service_worker": "background.js" },
-  "permissions": ["tabs", "storage"],
-  "host_permissions": ["http://127.0.0.1:7777/*"],
-  "content_scripts": [{
-    "matches": ["http://127.0.0.1:7777/*", "http://localhost:7777/*", "https://*.vercel.app/*"],
-    "js": ["content.js"],
-    "run_at": "document_idle"
-  }],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "tabs",
+    "storage",
+    "scripting",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:7777/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1:7777/*",
+        "http://localhost:7777/*",
+        "https://*.vercel.app/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
   "commands": {
-    "jarvis-listen": {
-      "suggested_key": { "default": "Ctrl+Shift+1", "mac": "Command+Shift+1" },
-      "description": "Talk to J.A.R.V.I.S.",
+    "ev-listen": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+1",
+        "mac": "Command+Shift+1"
+      },
+      "description": "Talk to E.V.",
+      "global": true
+    },
+    "ev-lens": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+2",
+        "mac": "Command+Shift+2"
+      },
+      "description": "Analyse what is highlighted (or this page)",
+      "global": true
+    },
+    "ev-read": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+3",
+        "mac": "Command+Shift+3"
+      },
+      "description": "Read this page or selection aloud",
       "global": true
     }
   }

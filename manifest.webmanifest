@@ -1,10 +1,19 @@
 {
-  "name": "J.A.R.V.I.S.",
-  "short_name": "JARVIS",
-  "description": "Fast, voice-first personal AI assistant",
+  "name": "E.V. — AI study partner",
+  "short_name": "E.V.",
+  "description": "Voice-first AI partner: Hey EV, Lens, tutor, concept networks, study tracking.",
+  "id": "/",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#04080d",
-  "theme_color": "#04080d",
-  "icons": [{ "src": "/assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#060912",
+  "theme_color": "#060912",
+  "icons": [{ "src": "/assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }],
+  "shortcuts": [
+    { "name": "Talk to EV", "url": "/?listen=1" },
+    { "name": "Daily training", "url": "/?do=train%20me" },
+    { "name": "Analyse my last screenshot", "url": "/?do=analyse%20my%20last%20screenshot" }
+  ]
 }

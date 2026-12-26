@@ -8,9 +8,9 @@ let occ = [];
 let lastFetch = 0;
 let onAlert = () => {};
 let onUpdate = () => {};
-const NOTIFIED_KEY = 'jarvis.notified';
+const NOTIFIED_KEY = 'ev.notified';
 const notified = new Set(JSON.parse(localStorage.getItem(NOTIFIED_KEY) || '[]'));
-try { occ = JSON.parse(localStorage.getItem('jarvis.occ') || '[]'); } catch { occ = []; }
+try { occ = JSON.parse(localStorage.getItem('ev.occ') || '[]'); } catch { occ = []; }
 
 function markNotified(key) {
   notified.add(key);
@@ -28,7 +28,7 @@ export async function refreshCalendar(force = false) {
   const events = parseICS(await r.text());
   occ = expand(events, Date.now() - 864e5, Date.now() + 8 * 864e5);
   lastFetch = Date.now();
-  localStorage.setItem('jarvis.occ', JSON.stringify(occ));
+  localStorage.setItem('ev.occ', JSON.stringify(occ));
   onUpdate(occ);
   return occ;
 }
@@ -44,7 +44,7 @@ export const hasCalendar = () => !!settings.get().icsUrl;
 
 async function check() {
   const now = Date.now();
-  const lead = (settings.get().leadMinutes || 5) * 60e3;
+  const lead = (settings.get().leadMinutes || 10) * 60e3;
   for (const o of occ) {
     if (o.allDay) continue;
     const key = o.uid + '@' + o.start;

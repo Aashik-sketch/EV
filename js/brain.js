@@ -1,83 +1,80 @@
-// The brain: provider racing, streaming, instant answers, deep-think mode and the ACTION protocol.
-import { settings } from './settings.js';
+// EV's brain: key pools across free providers, a learning bandit that picks the fastest, racing, automatic fail-over,
+// streaming, context-aware prompting, deep think (plan, solve, verify), and keyless answers when nothing else is quick.
+import { settings, splitKeys } from './settings.js';
+import { ProviderBandit } from './core/bandit.js';
+import { summarize } from './core/summarize.js';
 
-const PROVIDERS = {
-  groq: { name: 'Groq', kind: 'openai', url: 'https://api.groq.com/openai/v1/chat/completions', host: 'https://api.groq.com', speed: 1 },
-  gemini: { name: 'Gemini', kind: 'gemini', url: 'https://generativelanguage.googleapis.com/v1beta/models/', host: 'https://generativelanguage.googleapis.com', speed: 2 },
-  openrouter: { name: 'OpenRouter', kind: 'openai', url: 'https://openrouter.ai/api/v1/chat/completions', host: 'https://openrouter.ai', speed: 3 },
-  ollama: { name: 'Ollama (local)', kind: 'openai', url: 'http://localhost:11434/v1/chat/completions', host: 'http://localhost:11434', speed: 4, keyless: true },
-  pollinations: { name: 'Pollinations (free)', kind: 'openai', url: 'https://text.pollinations.ai/openai', host: 'https://text.pollinations.ai', speed: 5, keyless: true },
+const P = {
+  groq: { name: 'Groq', kind: 'openai', url: 'https://api.groq.com/openai/v1/chat/completions', host: 'https://api.groq.com', vision: true },
+  cerebras: { name: 'Cerebras', kind: 'openai', url: 'https://api.cerebras.ai/v1/chat/completions', host: 'https://api.cerebras.ai' },
+  gemini: { name: 'Gemini', kind: 'gemini', url: 'https://generativelanguage.googleapis.com/v1beta/models/', host: 'https://generativelanguage.googleapis.com', vision: true },
+  mistral: { name: 'Mistral', kind: 'openai', url: 'https://api.mistral.ai/v1/chat/completions', host: 'https://api.mistral.ai' },
+  openrouter: { name: 'OpenRouter', kind: 'openai', url: 'https://openrouter.ai/api/v1/chat/completions', host: 'https://openrouter.ai' },
+  anthropic: { name: 'Claude', kind: 'anthropic', url: 'https://api.anthropic.com/v1/messages', host: 'https://api.anthropic.com', vision: true },
+  ollama: { name: 'Ollama', kind: 'openai', url: 'http://localhost:11434/v1/chat/completions', host: 'http://localhost:11434', keyless: true },
+  pollinations: { name: 'Pollinations', kind: 'openai', url: 'https://text.pollinations.ai/openai', host: 'https://text.pollinations.ai', keyless: true },
 };
+const PRIOR = { groq: 350, cerebras: 300, gemini: 700, mistral: 800, openrouter: 1200, anthropic: 1100, ollama: 1500, pollinations: 3500 };
 
-// The keyless provider allows one request per ~45 s per IP. Skip it during the cooldown instead of waiting for a 429.
-let pollinationsAt = 0;
-export const pollinationsReady = () => Date.now() - pollinationsAt > 46e3;
+const bandit = new ProviderBandit(JSON.parse(localStorage.getItem('ev.bandit') || '{}'));
+const saveBandit = () => localStorage.setItem('ev.bandit', JSON.stringify(bandit.toJSON()));
 
-export function providers() {
+// Every key is its own "arm", so five free Groq keys give five times the daily allowance.
+export function arms({ vision = false } = {}) {
   const s = settings.get();
   const list = [];
-  for (const id of ['groq', 'gemini', 'openrouter']) if (s.keys[id]) list.push({ id, ...PROVIDERS[id], key: s.keys[id], model: s.models[id] });
-  if (s.useOllama) list.push({ id: 'ollama', ...PROVIDERS.ollama, model: s.models.ollama });
-  if (s.usePollinations && pollinationsReady()) list.push({ id: 'pollinations', ...PROVIDERS.pollinations, model: null });
-  return list;
+  for (const id of ['groq', 'cerebras', 'gemini', 'mistral', 'openrouter', 'anthropic']) {
+    splitKeys(s.keys[id]).forEach((key, i) => list.push({ arm: `${id}#${i}`, id, ...P[id], key, model: vision && id === 'groq' ? s.models.groqVision : s.models[id] }));
+  }
+  if (s.useOllama) list.push({ arm: 'ollama', id: 'ollama', ...P.ollama, model: s.models.ollama });
+  if (s.usePollinations) list.push({ arm: 'pollinations', id: 'pollinations', ...P.pollinations, model: null });
+  for (const a of list) { const st = bandit.stat(a.arm); if (!st.n) st.lat = PRIOR[a.id]; }
+  return vision ? list.filter((a) => a.vision) : list;
 }
-export const hasKeyed = () => providers().some((p) => !p.keyless);
-export const visionProvider = () => providers().find((p) => p.id === 'gemini' || p.id === 'groq') || null;
+export const hasKeyed = () => arms().some((a) => !a.keyless);
+export const providers = arms;
+export const visionProvider = () => arms({ vision: true })[0] || null;
+export const banditStats = () => bandit.toJSON();
 
-// Open TCP+TLS connections early (e.g. while the user is still speaking) so the first token comes sooner.
 export function warmUp() {
-  for (const p of providers()) {
-    document.querySelector(`link[data-warm="${p.id}"]`)?.remove();
-    const l = document.createElement('link');
-    l.rel = 'preconnect'; l.href = p.host; l.crossOrigin = 'anonymous'; l.dataset.warm = p.id;
-    document.head.append(l);
+  for (const h of new Set(arms().map((a) => a.host))) {
+    if (document.querySelector(`link[rel=preconnect][href="${h}"]`)) continue;
+    document.head.append(Object.assign(document.createElement('link'), { rel: 'preconnect', href: h, crossOrigin: 'anonymous' }));
   }
 }
 
-class HttpError extends Error {
-  constructor(provider, status, msg, retryAfter) { super(`${provider}: ${msg || 'HTTP ' + status}`); this.status = status; this.retryAfter = retryAfter; }
-}
-async function httpError(p, r) {
+class HttpError extends Error { constructor(name, status, msg, retryAfter) { super(`${name}: ${msg}`); this.status = status; this.retryAfter = retryAfter; } }
+async function httpError(a, r) {
   let msg = '';
-  try { const t = await r.text(); msg = (JSON.parse(t).error?.message) || t.slice(0, 160); } catch { /* ignore */ }
-  if (r.status === 401 || r.status === 403) msg = 'the API key was rejected';
-  if (r.status === 402 || r.status === 429) msg = 'rate limit reached' + (r.headers.get('retry-after') ? `, retry in ${r.headers.get('retry-after')} s` : '');
-  return new HttpError(p.name, r.status, msg, r.headers.get('retry-after'));
+  try { const t = await r.text(); msg = JSON.parse(t).error?.message || t.slice(0, 140); } catch { /* ignore */ }
+  if (r.status === 401 || r.status === 403) msg = 'key rejected';
+  if (r.status === 402 || r.status === 429) msg = 'rate limited';
+  return new HttpError(a.name, r.status, msg || 'HTTP ' + r.status, r.headers.get('retry-after'));
 }
 
 async function* sse(resp) {
-  const reader = resp.body.getReader();
-  const dec = new TextDecoder();
+  const reader = resp.body.getReader(), dec = new TextDecoder();
   let buf = '';
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
     buf += dec.decode(value, { stream: true });
     let i;
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, i).trim();
-      buf = buf.slice(i + 1);
-      if (line.startsWith('data:')) yield line.slice(5).trim();
-    }
+    while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line.startsWith('data:')) yield line.slice(5).trim(); }
   }
-  if (buf.trim().startsWith('data:')) yield buf.trim().slice(5).trim();
 }
 
-function toOpenAIContent(m) {
-  if (!m.image) return m.content;
-  return [{ type: 'text', text: m.content }, { type: 'image_url', image_url: { url: `data:${m.image.mime};base64,${m.image.data}` } }];
-}
+const imgPart = (m) => [{ type: 'text', text: m.content }, { type: 'image_url', image_url: { url: `data:${m.image.mime};base64,${m.image.data}` } }];
 
-async function callOpenAI(p, { messages, maxTokens, temperature, signal, onToken, model }) {
+async function callOpenAI(a, { messages, maxTokens, temperature, signal, onToken }) {
   const headers = { 'Content-Type': 'application/json' };
-  if (p.key) headers.Authorization = 'Bearer ' + p.key;
-  if (p.id === 'openrouter') { headers['HTTP-Referer'] = location.origin; headers['X-Title'] = 'JARVIS'; }
-  const body = { messages: messages.map((m) => ({ role: m.role, content: toOpenAIContent(m) })), stream: true, max_tokens: maxTokens, temperature };
-  if (model || p.model) body.model = model || p.model;
-  const r = await fetch(p.url, { method: 'POST', headers, body: JSON.stringify(body), signal });
-  if (!r.ok) throw await httpError(p, r);
-  const ct = r.headers.get('content-type') || '';
-  if (!ct.includes('event-stream')) {
+  if (a.key) headers.Authorization = 'Bearer ' + a.key;
+  if (a.id === 'openrouter') { headers['HTTP-Referer'] = location.origin; headers['X-Title'] = 'EV'; }
+  const body = { messages: messages.map((m) => ({ role: m.role, content: m.image ? imgPart(m) : m.content })), stream: true, max_tokens: maxTokens, temperature };
+  if (a.model) body.model = a.model;
+  const r = await fetch(a.url, { method: 'POST', headers, body: JSON.stringify(body), signal });
+  if (!r.ok) throw await httpError(a, r);
+  if (!(r.headers.get('content-type') || '').includes('event-stream')) {
     const raw = await r.text();
     let t = raw;
     try { t = JSON.parse(raw).choices?.[0]?.message?.content ?? raw; } catch { /* plain text */ }
@@ -85,96 +82,134 @@ async function callOpenAI(p, { messages, maxTokens, temperature, signal, onToken
     return t;
   }
   let text = '';
-  for await (const data of sse(r)) {
-    if (data === '[DONE]') break;
-    try {
-      const t = JSON.parse(data).choices?.[0]?.delta?.content || '';
-      if (t) { text += t; onToken(t); }
-    } catch { /* keep-alive or partial line */ }
+  for await (const d of sse(r)) {
+    if (d === '[DONE]') break;
+    try { const t = JSON.parse(d).choices?.[0]?.delta?.content || ''; if (t) { text += t; onToken(t); } } catch { /* keep-alive */ }
   }
   return text;
 }
 
-async function callGemini(p, { messages, maxTokens, temperature, signal, onToken, model, deep }) {
+async function callGemini(a, { messages, maxTokens, temperature, signal, onToken, deep }) {
   const sys = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
-  const contents = messages.filter((m) => m.role !== 'system').map((m) => ({
-    role: m.role === 'assistant' ? 'model' : 'user',
-    parts: m.image ? [{ text: m.content }, { inline_data: { mime_type: m.image.mime, data: m.image.data } }] : [{ text: m.content }],
-  }));
-  const mdl = model || p.model;
+  const contents = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: m.image ? [{ text: m.content }, { inline_data: { mime_type: m.image.mime, data: m.image.data } }] : [{ text: m.content }] }));
   const gen = { maxOutputTokens: maxTokens + (deep ? 2048 : 0), temperature };
-  if (/flash/.test(mdl)) gen.thinkingConfig = { thinkingBudget: deep ? 2048 : 0 }; // zero thinking = fastest first token
-  const body = { contents, generationConfig: gen };
-  if (sys) body.systemInstruction = { parts: [{ text: sys }] };
-  const r = await fetch(`${p.url}${encodeURIComponent(mdl)}:streamGenerateContent?alt=sse`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': p.key }, body: JSON.stringify(body), signal,
-  });
-  if (!r.ok) throw await httpError(p, r);
+  if (/flash/.test(a.model)) gen.thinkingConfig = { thinkingBudget: deep ? 2048 : 0 };
+  const body = { contents, generationConfig: gen, ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}) };
+  const r = await fetch(`${a.url}${encodeURIComponent(a.model)}:streamGenerateContent?alt=sse`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': a.key }, body: JSON.stringify(body), signal });
+  if (!r.ok) throw await httpError(a, r);
   let text = '';
-  for await (const data of sse(r)) {
-    try {
-      const t = (JSON.parse(data).candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('');
-      if (t) { text += t; onToken(t); }
-    } catch { /* ignore */ }
-  }
+  for await (const d of sse(r)) { try { const t = (JSON.parse(d).candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join(''); if (t) { text += t; onToken(t); } } catch { /* ignore */ } }
   return text;
 }
 
-function call(p, args) {
-  if (p.id === 'pollinations') pollinationsAt = Date.now();
-  return p.kind === 'gemini' ? callGemini(p, args) : callOpenAI(p, args);
+async function callAnthropic(a, { messages, maxTokens, temperature, signal, onToken }) {
+  const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+  const msgs = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role, content: m.image ? [{ type: 'image', source: { type: 'base64', media_type: m.image.mime, data: m.image.data } }, { type: 'text', text: m.content }] : m.content }));
+  const r = await fetch(a.url, {
+    method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json', 'x-api-key': a.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify({ model: a.model, max_tokens: maxTokens, temperature, system: system || undefined, messages: msgs, stream: true }),
+  });
+  if (!r.ok) throw await httpError(a, r);
+  let text = '';
+  for await (const d of sse(r)) { try { const j = JSON.parse(d); const t = j.type === 'content_block_delta' ? j.delta?.text || '' : ''; if (t) { text += t; onToken(t); } } catch { /* ignore */ } }
+  return text;
 }
 
-// Run several providers at once; the first one to produce a token wins and the rest are cancelled.
+const CALL = { openai: callOpenAI, gemini: callGemini, anthropic: callAnthropic };
+
+// Race the best `width` arms; first token wins. If every racer fails, move on to the next arms automatically.
+export async function stream({ messages, maxTokens = 380, temperature = 0.5, onToken, onFirst, signal, deep = false, vision = false, prefer = 0, width }) {
+  const ranked = bandit.rank(arms({ vision }).map((a) => a.arm));
+  const byArm = new Map(arms({ vision }).map((a) => [a.arm, a]));
+  let queue = ranked.map((id) => byArm.get(id));
+  if (queue.some((a) => !a.keyless)) queue = queue.filter((a) => !a.keyless || a.id === 'ollama').concat(queue.filter((a) => a.id === 'pollinations'));
+  if (prefer) queue = [...queue.slice(prefer % Math.max(1, queue.length)), ...queue.slice(0, prefer % Math.max(1, queue.length))];
+  const W = width ?? (settings.get().race ? 2 : 1);
+  const errors = [];
+  while (queue.length) {
+    const racers = queue.splice(0, W);
+    try { return await race(racers, { messages, maxTokens, temperature, onToken, onFirst, signal, deep }); } catch (e) {
+      if (signal?.aborted) throw e;
+      errors.push(...(Array.isArray(e) ? e : [e]));
+    }
+  }
+  throw errors.length ? errors : [new Error('No AI provider is configured')];
+}
+
 function race(cands, args) {
   return new Promise((resolve, reject) => {
-    let winner = -1, failed = 0;
-    const errors = [];
-    const ctrls = cands.map(() => new AbortController());
-    cands.forEach((p, i) => {
+    let winner = -1, settled = 0;
+    const errors = [], ctrls = cands.map(() => new AbortController());
+    cands.forEach((a, i) => {
       const t0 = performance.now();
       const signal = args.signal ? AbortSignal.any([args.signal, ctrls[i].signal]) : ctrls[i].signal;
-      call(p, {
-        ...args, signal,
-        onToken: (tok) => {
-          if (winner === -1) {
-            winner = i;
-            ctrls.forEach((c, j) => { if (j !== i) c.abort(); });
-            args.onFirst?.(p, Math.round(performance.now() - t0));
-          }
-          if (winner === i) args.onToken(tok);
-        },
-      }).then((text) => {
-        if (winner === i) resolve({ provider: p, text });
-        else if (winner === -1) { errors.push(new Error(p.name + ': empty reply')); if (++failed === cands.length) reject(errors); }
+      CALL[a.kind](a, { ...args, signal, onToken: (tok) => {
+        if (winner === -1) {
+          winner = i;
+          const ms = Math.round(performance.now() - t0);
+          bandit.success(a.arm, ms); saveBandit();
+          ctrls.forEach((c, j) => { if (j !== i) c.abort(); });
+          args.onFirst?.(a, ms);
+        }
+        if (winner === i) args.onToken(tok);
+      } }).then((text) => {
+        if (winner === i) resolve({ provider: a, text });
+        else if (winner === -1 && ++settled === cands.length) reject(errors.concat(new Error(a.name + ': empty reply')));
       }).catch((err) => {
+        if (err.name !== 'AbortError') { bandit.failure(a.arm, err); saveBandit(); errors.push(err); }
         if (winner === i) reject([err]);
-        else if (winner === -1 && err.name !== 'AbortError') { errors.push(err); if (++failed === cands.length) reject(errors); }
-        else if (winner === -1 && ++failed === cands.length) reject(errors);
+        else if (winner === -1 && ++settled === cands.length) reject(errors);
       });
     });
   });
 }
 
-function pickRacers(kind = 'text') {
-  let list = providers();
-  if (kind === 'vision') { const v = visionProvider(); return v ? [{ ...v, model: v.id === 'groq' ? settings.get().models.groqVision : v.model }] : []; }
-  if (list.some((p) => !p.keyless)) list = list.filter((p) => !p.keyless || p.id === 'ollama');
-  list.sort((a, b) => a.speed - b.speed);
-  return settings.get().race ? list.slice(0, 2) : list.slice(0, 1);
+export async function complete({ system, user, maxTokens = 400, temperature = 0.3, image = null, signal, prefer = 0, width = 1 }) {
+  let text = '';
+  const messages = [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: user, image }];
+  const r = await stream({ messages, maxTokens, temperature, signal, vision: !!image, prefer, width, onToken: (t) => { text += t; } });
+  return { text: r.text || text, provider: r.provider };
 }
 
-export function systemPrompt({ facts = [], memories = [], style = null, extra = '' } = {}) {
+// ---------- prompting ----------
+export function detectMode(q) {
+  const s = String(q).toLowerCase();
+  if (/```|\b(?:code|bug|error|compile|function|python|c\+\+|java(?:script)?|segfault|leetcode|codeforces|algorithm)\b/.test(s)) return 'coder';
+  if (/\b(?:solve|calculate|prove|find the|derive|integrate|differentiate|how many ways)\b/.test(s)) return 'solver';
+  if (/\b(?:explain|what is|what are|why|how does|difference between|intuition|meaning of|teach me)\b/.test(s)) return 'teacher';
+  if (/\b(?:sad|stressed|tired|bored|lonely|anxious|scared|demotivated|i feel|i am feeling|i'm feeling|can't focus|cant focus)\b/.test(s)) return 'friend';
+  if (/\b(?:idea|brainstorm|invent|imagine|story|poem|creative|design)\b/.test(s)) return 'creative';
+  return 'general';
+}
+const MODE = {
+  coder: 'Coding mode: state the key insight first, then minimal correct code, then complexity. Point out edge cases.',
+  solver: 'Problem mode: think step by step, show the key steps briefly, check the answer (units, a special case), then state it.',
+  teacher: 'Teaching mode: give the intuition first with a vivid everyday or Marvel analogy, then the precise version, then ONE short question that checks understanding.',
+  friend: 'Friend mode: be warm and real. Acknowledge the feeling in one line, then offer one small, concrete next step. No lectures.',
+  creative: 'Creative mode: offer three distinct ideas, the boldest last, each in one line.',
+  general: '',
+};
+const PERSONA = {
+  buddy: 'You are E.V., the user\'s AI partner, modelled on the suit AI in a Spider-Man film: quick, warm, a little witty, fiercely on their side. You talk like a smart friend who sits and thinks with them, not like a search engine.',
+  coach: 'You are E.V., the user\'s performance coach: direct, demanding, encouraging.',
+  professor: 'You are E.V., a brilliant, patient professor who loves first principles.',
+};
+
+export function systemPrompt({ facts = [], memories = [], style = null, q = '', lang = 'en', extra = '' } = {}) {
   const s = settings.get();
-  const who = s.name ? `${s.name}'s` : "the user's";
+  const mode = detectMode(q);
   return [
-    `You are J.A.R.V.I.S., ${who} personal AI assistant, modelled on Tony Stark's JARVIS: calm, precise, quietly witty, always useful. Address the user as ${s.name || 'sir'} occasionally, not in every reply.`,
-    `Your replies are read aloud. Lead with the answer. Default to one to three short sentences${style === 'detailed' ? '; this user prefers more detail when it helps' : ''}. No preamble, no filler, no markdown unless the user asks for code, steps or a list.`,
-    `Current local time: ${new Date().toString()}.`,
-    facts.length ? `Facts you have learned about the user (use them when relevant, never list them unprompted):\n- ${facts.join('\n- ')}` : '',
-    memories.length ? `Possibly relevant snippets from earlier conversations:\n- ${memories.join('\n- ')}` : '',
-    'When the user asks you to do something on the device, you may end with ONE line: ACTION {"type":"open","target":"Spotify"}. Allowed types: open {target}, search {engine: google|youtube|github, query}, play {query, on: youtube|spotify}, remind {text, minutes}, research {query}, nn {concept}. Never use ACTION for anything else.',
-    'If you are unsure of a fact, say so in a few words instead of guessing.',
+    PERSONA[s.persona] || PERSONA.buddy,
+    s.name ? `The user's name is ${s.name}. Use it now and then, not every reply.` : '',
+    lang === 'ta' ? 'Reply in Tamil (தமிழ்) script, simply and naturally. Keep technical terms in English.' : 'Reply in English. If the user mixes Tamil words, you may mix a little Tamil back.',
+    `Replies are spoken aloud: lead with the answer, keep it to 1 to 3 short sentences${style === 'detailed' ? ' unless more detail clearly helps (this user likes detail)' : ''}, no markdown unless code or steps are requested.`,
+    MODE[mode],
+    `Local time: ${new Date().toString()}.`,
+    facts.length ? `What you know about the user (use when relevant, never recite):\n- ${facts.join('\n- ')}` : '',
+    memories.length ? `Relevant moments from earlier conversations:\n- ${memories.join('\n- ')}` : '',
+    'If the user asks you to do something on the device, you may end with ONE line: ACTION {"type":"open","target":"Spotify"}. Allowed types: open {target}, search {engine, query}, play {query, on}, remind {text, minutes}, research {query}, quiz {topic}, image {prompt}, nn {concept}. Nothing else.',
+    'If unsure of a fact, say so briefly instead of guessing.',
     extra,
   ].filter(Boolean).join('\n\n');
 }
@@ -185,64 +220,44 @@ export function splitAction(text) {
   let action = null;
   try {
     const a = JSON.parse(m[1]);
-    const ok = { open: ['target'], search: ['query'], play: ['query'], remind: ['text'], research: ['query'], nn: ['concept'] }[a.type];
-    if (ok && ok.every((k) => typeof a[k] === 'string' && a[k].length < 300)) action = a;
-  } catch { /* ignore malformed */ }
+    const need = { open: ['target'], search: ['query'], play: ['query'], remind: ['text'], research: ['query'], quiz: ['topic'], image: ['prompt'], nn: ['concept'] }[a.type];
+    if (need && need.every((k) => typeof a[k] === 'string' && a[k].length < 300)) action = a;
+  } catch { /* ignore */ }
   return { text: String(text).slice(0, m.index).trim(), action };
 }
 
-export async function stream({ messages, maxTokens = 350, temperature = 0.5, onToken, onFirst, signal, deep = false, kind = 'text' }) {
-  const racers = pickRacers(kind);
-  if (!racers.length) throw [new Error('No AI provider is configured')];
-  return race(racers, { messages, maxTokens, temperature, onToken, onFirst, signal, deep });
-}
-
-export async function complete({ system, user, maxTokens = 400, temperature = 0.3, image = null, signal }) {
-  let text = '';
-  const messages = [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: user, image }];
-  const r = await stream({ messages, maxTokens, temperature, signal, kind: image ? 'vision' : 'text', onToken: (t) => { text += t; } });
-  return { text: r.text || text, provider: r.provider };
-}
-
-// Plan -> solve -> verify. Three fast calls instead of one slow one.
+// Plan -> solve -> verify. Planner and verifier use different arms so they run on fresh rate limits.
 export async function deepThink({ q, baseMessages, onStage, onToken, signal }) {
   onStage?.('Planning');
-  const plan = await complete({ user: `Question: ${q}\n\nWrite brief private notes for yourself: the real goal, key facts or formulas, likely pitfalls, and a step-by-step plan. At most 150 words. Do not answer yet.`, maxTokens: 300, signal });
+  const plan = await complete({ user: `Question: ${q}\n\nPrivate notes for yourself: the real goal, key facts or formulas, likely traps, and a step-by-step plan. Max 150 words. Do not answer yet.`, maxTokens: 300, signal, prefer: 1 });
   onStage?.('Solving');
-  const msgs = baseMessages.map((m, i) => (i === 0 ? { ...m, content: m.content + `\n\nThink carefully. You may use up to 250 words for this answer. Private notes from your planning step (do not mention them):\n${plan.text}` } : m));
+  const msgs = baseMessages.map((m, i) => (i === 0 ? { ...m, content: m.content + `\n\nThink carefully; up to 250 words allowed. Your private plan (do not mention it):\n${plan.text}` } : m));
   let draft = '';
-  const r = await stream({ messages: msgs, maxTokens: 700, temperature: 0.3, signal, deep: true, onToken: (t) => { draft += t; } });
+  const r = await stream({ messages: msgs, maxTokens: 700, temperature: 0.3, signal, deep: true, width: 1, onToken: (t) => { draft += t; } });
   draft = r.text || draft;
   onStage?.('Verifying');
-  const check = await complete({ user: `Question: ${q}\n\nDraft answer:\n${draft}\n\nCheck the draft for factual, logical or arithmetic mistakes. If it is fully correct reply with exactly: OK\nOtherwise reply with the corrected complete answer only.`, maxTokens: 700, signal });
+  const check = await complete({ user: `Question: ${q}\n\nDraft answer:\n${draft}\n\nCheck for factual, logical or arithmetic mistakes. If fully correct reply exactly: OK\nOtherwise reply with the corrected complete answer only.`, maxTokens: 700, signal, prefer: 2 });
   const final = /^\s*OK\b/.test(check.text) ? draft : check.text;
   onToken?.(final);
   return { text: final, provider: r.provider, revised: final !== draft };
 }
 
-// Free, keyless, fast facts: DuckDuckGo Instant Answer and Wikipedia, raced in parallel.
+// ---------- keyless answers ----------
 export async function instantAnswer(q, timeout = 2500) {
   const signal = AbortSignal.timeout(timeout);
   const topic = q.replace(/^(?:who|what|where|when|which)(?:'s| is| are| was| were)?\s+(?:the\s+|a\s+|an\s+)?|^(?:tell me about|define|meaning of|explain)\s+/i, '').replace(/\?$/, '').trim();
-  const ddg = fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1&t=jarvis`, { signal })
-    .then((r) => r.json()).then((j) => {
-      const t = j.Answer || j.AbstractText || j.Definition;
-      return t ? { text: String(t), source: j.AbstractSource || 'DuckDuckGo', url: j.AbstractURL || j.DefinitionURL || `https://duckduckgo.com/?q=${encodeURIComponent(q)}` } : null;
-    }).catch(() => null);
+  const ddg = fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1&t=ev`, { signal }).then((r) => r.json()).then((j) => {
+    const t = j.Answer || j.AbstractText || j.Definition;
+    return t ? { text: String(t), source: j.AbstractSource || 'DuckDuckGo', url: j.AbstractURL || j.DefinitionURL } : null;
+  }).catch(() => null);
   const wiki = (async () => {
     const s = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q.replace(/\?$/, ''))}&srlimit=1&format=json&origin=*`, { signal }).then((r) => r.json());
     const title = s?.query?.search?.[0]?.title;
     if (!title) return null;
     const sum = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`, { signal }).then((r) => r.json());
     if (!sum?.extract) return null;
-    // Pick the sentences that share the most words with the question, keeping the article's first sentence as context.
-    const sentences = sum.extract.match(/[^.!?]+[.!?]+(?:\s|$)/g) || [sum.extract];
-    const words = new Set(topic.toLowerCase().match(/[a-z0-9]{3,}/g) || []);
-    const score = (t) => (t.toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter((w) => words.has(w) || [...words].some((x) => x.length > 5 && w.startsWith(x.slice(0, 5)))).length;
-    const best = sentences.slice(1).map((t, i) => ({ t, i, s: score(t) })).sort((a, b) => b.s - a.s)[0];
-    const text = best && best.s > score(sentences[0]) ? best.t : sentences.slice(0, 2).join(' ');
-    return { text: text.trim(), source: 'Wikipedia', url: sum.content_urls?.desktop?.page, title };
+    const best = summarize(sum.extract, { k: 2, query: topic || q });
+    return { text: (best.join(' ') || sum.extract).trim(), source: 'Wikipedia', url: sum.content_urls?.desktop?.page, title };
   })().catch(() => null);
-  const first = await Promise.race([ddg, wiki].map((p) => p.then((v) => v || new Promise(() => {}))).concat(new Promise((r) => setTimeout(() => r(null), timeout))));
-  return first;
+  return Promise.race([ddg, wiki].map((p) => p.then((v) => v || new Promise(() => {}))).concat(new Promise((r) => setTimeout(() => r(null), timeout))));
 }

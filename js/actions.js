@@ -1,7 +1,8 @@
 // Executes understood commands. Returns {say, card?, sources?} or null when the AI should answer instead.
 import { companion, apiBase } from './companion.js';
 import { memory } from './memory.js';
-import { settings } from './settings.js';
+import { settings, saveKey } from './settings.js';
+import { t as tr } from './core/lang.js';
 import { SITES, APP_ALIASES, SEARCH_ENGINES, matchApp, toUrl } from './core/sites.js';
 import { formatNumber } from './core/mathx.js';
 import { weather, weatherSentence, startTimer, spokenDuration, timeStr, dateStr, partOfDay } from './tools.js';
@@ -57,21 +58,21 @@ async function open(target) {
 }
 
 async function close(target) {
-  if (!companion.ok) return { say: 'Closing apps needs the JARVIS companion running on this laptop. Start it with npm start.' };
+  if (!companion.ok) return { say: 'Closing apps needs the EV companion running on this laptop. Start it with npm start.' };
   const st = await companion.call('running');
   const t = target.replace(/^(?:the|my)\s+/, '').replace(/\s+(?:app|application)$/, '');
   if (/^(?:all|everything|all apps)$/.test(t)) return { say: 'I will not quit every app at once. Name the one you want closed.' };
   const app = matchApp(APP_ALIASES[t] || t, st.running || []);
   if (!app) return { say: `${target} doesn't seem to be running.` };
   const run = async () => { await companion.call('quit-app', { name: app }); return { say: `${app} closed.` }; };
-  if (app === 'Google Chrome' && /Chrome/.test(navigator.userAgent)) return { say: 'Quitting Chrome will close me too. Say yes to confirm.', confirm: run };
+  if (app === 'Google Chrome' && /Chrome/.test(navigator.userAgent)) return { say: 'Quitting Chrome will close me too, unless I am installed as an app. Say yes to confirm.', confirm: run };
   return run();
 }
 
 async function typeText(text) {
   if (companion.ok) {
     // Ask the optional extension to switch back to the tab you were in, so the text lands there.
-    window.postMessage({ source: 'jarvis-page', type: 'restore-focus' }, location.origin);
+    window.postMessage({ source: 'ev-page', type: 'restore-focus' }, location.origin);
     await new Promise((r) => setTimeout(r, 300));
     const r = await companion.call('type', { text, useRemembered: true });
     return { say: r.app ? `Typed into ${r.app}.` : 'Typed.' };
@@ -112,7 +113,49 @@ export async function runAction(it, ctx) {
   switch (it.type) {
     case 'greet': return { say: `Good ${partOfDay()}${name}. What do you need?` };
     case 'thanks': return { say: 'Anytime.' };
-    case 'help': return { say: 'I can open and close apps, type what you say, play music, set reminders, read your calendar, search the web, research papers, books and videos, analyse your screen, build neural networks, and answer questions. Press the backquote key and talk.' };
+    case 'help': return { say: 'Say "Hey EV" or press the backquote key. I can open and close apps, settings and websites, type into any app, analyse what you highlight or screenshot next to Google, papers, YouTube, books and professors, read pages aloud, quiz you with clues, connect two concepts, build concept networks, find anomalies in data, make images and explainer videos, track your study sessions, and remind you 10 minutes before events. English or Tamil.' };
+    case 'settings': {
+      if (!companion.ok) return { say: 'Opening system settings needs the EV companion. Run npm start.' };
+      const r = await companion.call('open-settings', { pane: it.pane });
+      return { say: `Opening ${r.pane === 'System Settings' ? 'System Settings' : it.pane + ' settings'}.` };
+    }
+    case 'system': {
+      if (!companion.ok) return { say: 'That needs the EV companion running on your laptop.' };
+      const go = async () => { await companion.call('system', { cmd: it.cmd, value: it.value }); return { say: { dark: it.value === false ? 'Light mode on.' : 'Dark mode on.', wifi: `Wi-Fi ${it.value ? 'on' : 'off'}.`, lock: 'Locking the screen.', sleep: 'Going to sleep. See you soon.' }[it.cmd] }; };
+      if (it.cmd === 'sleep' || (it.cmd === 'wifi' && !it.value)) return { say: it.cmd === 'sleep' ? 'Put the laptop to sleep? Say yes to confirm.' : 'Turning Wi-Fi off will cut my internet. Say yes to confirm.', confirm: go };
+      return go();
+    }
+    case 'battery': {
+      if (companion.ok) { const b = await companion.call('battery'); if (b.level != null) return { say: `Battery at ${b.level}%, ${b.state}${b.remaining && !/no estimate/.test(b.remaining) ? ', ' + b.remaining : ''}.` }; }
+      const b = await navigator.getBattery?.();
+      return { say: b ? `Battery at ${Math.round(b.level * 100)}%${b.charging ? ', charging' : ''}.` : "I can't read the battery here." };
+    }
+    case 'savekey': {
+      const r = saveKey(it.key, it.hint);
+      ctx.refreshHud();
+      return r ? { say: `Saved. You now have ${r.count} ${r.provider} key${r.count > 1 ? 's' : ''}; I'll rotate between them and switch providers if one is slow or out of quota.` } : { say: "I couldn't tell which provider that key belongs to. Say, for example: save mistral key, then the key." };
+    }
+    case 'lang': settings.setPath('lang', it.lang); settings.setPath('speechLang', it.lang === 'ta' ? 'ta-IN' : 'en-IN'); return { say: tr(it.lang === 'ta' ? 'langTa' : 'langEn', it.lang) };
+    case 'wake': settings.setPath('wake', it.on ? 'on' : 'off'); ctx.applyWake(); return { say: it.on ? 'Listening for "Hey EV". The microphone stays on in standby; say "stop wake word" to turn it off.' : 'Wake word off. Press the backquote key to talk.' };
+    case 'evsettings': ctx.openSettings(); return { say: '', silent: true };
+    case 'lens': ctx.lens(it.source, it.prompt); return { say: '', silent: true };
+    case 'read': ctx.read(it.what); return { say: '', silent: true };
+    case 'quiz': return { say: await ctx.tutor.startQuiz(it.topic) };
+    case 'hint': return { say: ctx.tutor.hint() };
+    case 'connect': return { say: await ctx.tutor.connect(it.a, it.b) };
+    case 'cnet': return { say: await ctx.conceptNet(it.topic) };
+    case 'datalab': ctx.dataLab(); return { say: 'Paste your data and I will look for anything unusual.' };
+    case 'image': return ctx.create.createImage(it.prompt);
+    case 'video': return { say: await ctx.create.createVideo(it.topic) };
+    case 'study': {
+      if (it.cmd === 'start') return { say: ctx.study.startStudy(it.topic) };
+      if (it.cmd === 'stop') return ctx.study.stopStudy();
+      const r = await ctx.study.report();
+      return { say: r.say, card: r.tips?.length ? h('ul', { class: 'facts' }, r.tips.map((x) => h('li', { text: x }))) : null };
+    }
+    case 'daily': return { say: await ctx.tutor.daily() };
+    case 'agents': ctx.agents(it.task); return { say: '', silent: true };
+    case 'claude': ctx.claude(it.prompt, it.withScreen); return { say: '', silent: true };
     case 'open': return open(it.target);
     case 'close': return close(it.target);
     case 'type': return typeText(it.text);
@@ -191,6 +234,8 @@ export async function runAiAction(a, ctx) {
     case 'play': return play(a.query, a.on);
     case 'remind': return runAction({ type: 'remind', text: a.text, at: Date.now() + Math.max(1, Math.min(10080, +a.minutes || 10)) * 60e3 }, ctx);
     case 'research': ctx.research(a.query, 'all'); return null;
+    case 'quiz': return { say: await ctx.tutor.startQuiz(a.topic) };
+    case 'image': return ctx.create.createImage(String(a.prompt));
     case 'nn': ctx.neural(a.concept); return null;
     default: return null;
   }

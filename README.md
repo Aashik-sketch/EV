@@ -1,143 +1,110 @@
-# J.A.R.V.I.S.
+# E.V.
 
-A fast, voice-first personal AI assistant that runs in your browser, deploys to Vercel as a static site with two small API routes, and optionally controls your Mac through a local companion.
+A voice-first AI study partner with a Spider-Man suit-style interface. It runs as an installable app on your laptop and phone (PWA), deploys to Vercel, and controls your Mac through a small local companion.
 
-No framework, no build step, no npm dependencies. About 4,000 lines of plain JavaScript.
+No framework, no build step, no npm dependencies. Plain JavaScript, about 6,000 lines.
 
-## Start it (2 minutes)
+## Start
 
 ```bash
-cd jarvis
-npm start          # starts the companion and serves the app
+npm start            # starts the companion and serves EV at http://127.0.0.1:7777
+npm run app          # optional: creates ~/Applications/EV.app (own window, Spotlight "EV")
+npm run app -- --login   # optional: also start the companion at login
 ```
 
-Open **http://127.0.0.1:7777** in Chrome. Press the **`** key (backquote, left of 1) and talk.
+Open http://127.0.0.1:7777 in Chrome, allow the microphone, and say **"Hey EV"** (or press **`**).
+Chrome's address bar also offers **Install app**, which gives EV its own window and Dock icon.
 
-The first time:
+Then say **"save key"** and paste a free [Groq key](https://console.groq.com/keys). EV is instant with a key and still useful without one.
 
-- Chrome asks for the microphone. Allow it.
-- macOS asks for **Accessibility** permission (needed for typing into other apps) and **Screen Recording** (silent screenshots) for the Terminal running the companion. Grant them in System Settings → Privacy & Security, then restart `npm start`.
-- Open **Settings** (gear icon): add your name, and paste a free **Groq** key from https://console.groq.com/keys for instant answers.
+macOS asks once for **Accessibility** (typing, grabbing highlighted text) and **Screen Recording** (screenshots) for the Terminal running the companion.
 
-## How it stays fast
+## What you can say
 
-| Stage | What happens | Typical time |
-|---|---|---|
-| Voice end | Stops listening 850 ms after you pause, instead of the browser's longer default | 0.85 s |
-| Commands | Open, close, type, play, remind, timer, weather, maths, calendar and more are understood locally with no AI call | 2 to 5 ms to understand |
-| Connection warm-up | While you speak, JARVIS pre-opens connections to your AI providers | saves 100 to 300 ms |
-| Provider race | The two fastest configured providers get the question at once. The first token wins, the other is cancelled | Groq: about 0.3 to 0.6 s to first word |
-| Instant fallback | For factual questions, Wikipedia and DuckDuckGo are queried in parallel. If the AI has not started answering within 1.5 s, the instant answer is spoken | about 0.5 to 1.5 s |
-| Streaming speech | Each sentence is spoken as soon as it arrives | |
-| Answer cache | Repeated factual questions are answered from memory | instant |
-
-**Deep think** ("think deeply about…" or the Deep think button) runs plan → solve → verify: three quick calls that check the answer before you hear it. This is a published prompting technique, not Claude Opus itself. It needs a free key; without one, JARVIS gives a single careful answer instead.
-
-## AI providers (all optional)
-
-| Provider | Key | Notes |
-|---|---|---|
-| Groq | free at console.groq.com | Fastest. Default model `llama-3.3-70b-versatile`; vision `llama-4-scout` |
-| Gemini | free at aistudio.google.com | Fast with thinking turned off; vision built in |
-| OpenRouter | free at openrouter.ai | Many free models |
-| Ollama | none | Runs on your laptop. Start it with `OLLAMA_ORIGINS=http://127.0.0.1:7777 ollama serve` |
-| Pollinations | none | Works with no key at all, limited to about one question every 45 seconds |
-
-Keys are stored only in your browser's localStorage and sent only to the provider they belong to.
-
-## What it can do
-
-| Say | Needs |
+| Area | Examples |
 |---|---|
-| "Open Spotify and YouTube", "launch VS Code", "open github.com" | Apps need the companion; websites work everywhere |
-| "Close Slack" | Companion |
-| "Type hello team, running 5 minutes late" / "start dictation" … "stop dictation" | Companion (otherwise copies to clipboard) |
-| "Play lofi beats", "play Interstellar soundtrack on YouTube", "play Arijit on Spotify" | |
-| "Pause", "next song", "volume 30", "mute" | Companion |
-| "Remind me to call mom at 6:30 pm", "remind me in 20 minutes to stretch", "set a timer for 10 minutes" | |
-| "What's on my calendar tomorrow?", "next meeting", "good morning" (briefing) | Calendar address in settings |
-| "Search black holes on YouTube", "google best laptops 2026" | |
-| "Research papers on graph neural networks", "find books about stoicism", "videos on backpropagation" | A key adds a cited written summary |
-| "Analyse my screen", "read my screen and solve this" (or paste an image) | Key for AI vision; without one, on-device OCR |
-| "Build a neural network for spiral data", "…that predicts exam results from study hours and sleep" | Built-in patterns instant; custom concepts need a key |
-| "Remember that my exam is on Friday", "what do you know about me", "forget my exam" | |
-| "When I say focus mode, open Spotify" | Creates a voice shortcut |
-| "Think deeply about why ice floats" | Key for full deep think |
+| Apps, settings, websites | "Open Spotify and YouTube", "close Slack", "open Bluetooth settings", "turn on dark mode", "Wi-Fi off", "lock my screen", "battery" |
+| Tamil / Tanglish | "Spotify open pannu", "Chrome close pannunga", "neram enna", "Tamil la pesu", "vanakkam" |
+| Typing into any app | "type running late, start without me", "start dictation" … "stop dictation" |
+| Lens (side-by-side research) | "analyse the highlighted", "analyse my last screenshot", "explain this region of my screen", or paste an image or text |
+| Read aloud | "read this page", "read the highlighted text" (click any sentence to explain it) |
+| Tutor | "quiz me on sliding window", "clue", "connect entropy and information", "train me" |
+| Concept networks | "make a nn of arrays", "concept network of thermodynamics" |
+| Data detective | "find anomalies in my data", or paste a CSV |
+| Create | "create an image of a black hole", "make a video about recursion" |
+| Study tracking | "start study session on calculus", "how fast am I learning", "stop study session" |
+| Hard tasks | "use agents to plan my semester", "think deeply about why ice floats" |
+| Claude | "send my screen to Claude and ask what's wrong" |
+| Life | reminders, timers, calendar, weather, notes, "remember that…", "when I say focus mode, open Spotify" |
 
-## Calendar reminders 5 minutes before events
+## How EV stays fast
 
-1. Google Calendar on a computer → Settings → your calendar → **Integrate calendar** → copy **Secret address in iCal format**.
-2. JARVIS Settings → Calendar → paste it. Click **Enable desktop notifications**.
+1. **Local first.** About 40 kinds of command are understood on the laptop in 1 to 5 ms, with no AI call.
+2. **A trained intent network.** A small neural network (word, word-pair and character features) learns the slot-free commands. It trains in the browser in about 50 ms and retrains on your own phrasings as you use EV.
+3. **Key pools and a learning router.** Each free key is a separate route. EV measures time-to-first-word and success for each one (a UCB-style bandit), races the two best, rests any that hit a rate limit, and fails over to the next automatically.
+4. **Instant fallback.** If no AI has answered within 1.5 s, EV speaks an answer from Wikipedia or DuckDuckGo instead, like a classic voice assistant.
+5. **Streaming speech** sentence by sentence, connection warm-up while you are still talking, and a cache for repeated questions.
 
-JARVIS checks every 20 seconds (no network) and refreshes the calendar every 15 minutes. It speaks the reminder, shows a notification, and, if the companion runs, shows a macOS banner. Keep the JARVIS tab open (it can be in the background), or install it as an app from Chrome's address bar.
+## How EV thinks
 
-The secret address is a credential: anyone who has it can read your calendar. It stays in your browser and passes through the `/api/ics` route only to work around missing CORS headers; nothing is stored or logged by the code.
+These are published reasoning techniques implemented on top of the free models. They are not Anthropic's Opus training, which isn't available to anyone outside Anthropic.
 
-## Global hotkey (talk from any app)
+- **Context modes:** EV detects coder, solver, teacher, friend and creative questions and changes how it answers.
+- **Deep think:** plan, then solve, then verify. Each step runs on a different provider.
+- **Sub-agents:** a planner splits the task. Researcher, analyst, teacher, skeptic, inventor or engineer agents run in parallel, a critic checks them, and a synthesiser writes the answer with citations.
+- **Memory:** every message is stored and indexed with BM25. Relevant past moments and learned facts go into each prompt. Facts are extracted automatically every few turns.
 
-Browsers only receive keys while their tab is focused. For one key that works everywhere:
+## What EV trains on your data
 
-1. Chrome → `chrome://extensions` → turn on Developer mode → **Load unpacked** → choose the `extension` folder.
-2. Open `chrome://extensions/shortcuts`, find **J.A.R.V.I.S. Hotkey**, keep **⌘⇧1** or set your own key, and change its scope to **Global**.
+| Model | Algorithm | Tested on sample data (`npm test`) |
+|---|---|---|
+| Intent network | Hashed features → 32 hidden units → softmax, trained by SGD | 100% on 16 unseen phrasings; learns "tunes onwards" = next song after 3 examples |
+| Concept mastery | Bayesian Knowledge Tracing with a forgetting curve and prerequisite propagation | Mastery rises with correct answers, falls with mistakes, fades over 30 days; recommends the next concept |
+| Provider router | Latency-and-reliability bandit with cooldowns | Picks the faster provider; rests a rate-limited one; brings it back after the cooldown |
+| Data detective | Robust z-scores (MAD), change points by least-absolute-deviation split, Benford's law, physical plausibility rules | Finds a negative mass, 130% efficiency and a 9.8 s timing outlier in a lab table |
+| Neural Studio | Multilayer perceptron with Adam, in a Web Worker | XOR and spirals to 100% accuracy in under a second |
 
-Pressing it remembers which app you were in, brings JARVIS forward and starts listening. Dictated text is typed back into the app you came from.
+## Battery and storage
 
-## Deploy to Vercel
+- **Hologram:** drawn only while EV is listening, thinking or speaking, at most 30 fps, at limited resolution. When idle, nothing is redrawn.
+- **Tower and Ghost Gallery:** CSS 3D with scroll-driven animations, which the GPU composites without running any script.
+- **Low-power mode:** switches on automatically below 30% battery when unplugged and turns off every animation.
+- **"Hey EV":** the microphone stays open, but EV only checks sound energy 8 times a second. Speech recognition starts only when someone speaks. In auto mode the wake word is on only while charging or above 40% battery. Install on-device recognition in Settings to keep audio on the laptop.
+- **Background work:** one 20-second reminder check and a 15-minute calendar refresh. During a study session, EV samples the front app every 20 seconds.
+- **Storage:** memory is capped at about 6,000 messages, and the OCR engine (~4 MB) downloads only on first use without a key. The whole app is about 380 KB.
+
+## Global hotkeys (Chrome extension)
+
+Load the `extension` folder in `chrome://extensions` (Developer mode → Load unpacked). Then set each shortcut's scope to **Global** in `chrome://extensions/shortcuts`.
+
+| Keys | Action |
+|---|---|
+| ⌘⇧1 | Talk to EV from any app |
+| ⌘⇧2 | Analyse what is highlighted in the current Chrome tab, or in any app via the companion |
+| ⌘⇧3 | Read the current page or selection aloud |
+
+## Calendar
+
+Paste your Google Calendar **secret iCal address** in Settings → Calendar. EV speaks and notifies **10 minutes** before each event. Google Tasks are not part of that feed; only calendar events are.
+
+## Deploy
 
 ```bash
-cd jarvis
-vercel            # first time: log in and accept the defaults (framework: Other, no build command)
 vercel --prod
+EV_ORIGINS=https://your-app.vercel.app npm start   # let the hosted app reach your laptop's companion
 ```
 
-Then let the companion accept requests from your deployed site:
-
-```bash
-JARVIS_ORIGINS=https://your-app.vercel.app npm start
-```
-
-Chrome will ask whether the site may access devices on your local network. Allow it so the hosted page can reach the companion. Everything except desktop control works on the hosted site from any device, including your phone.
-
-The deployment is a public static site: it holds no keys and no personal data. Memory, settings and keys live in each visitor's own browser. The two API routes only fetch public search results (`/api/research`, fixed hosts: Bing, DuckDuckGo, YouTube, arXiv) and calendar feeds from Google or Outlook (`/api/ics`, fixed hosts, redirects refused).
-
-## Battery
-
-- No framework and no polling loops. The only timer is a 20-second reminder check over an in-memory list.
-- The microphone is on only while you are talking (push-to-talk, no always-on wake word).
-- The reactor animation uses only GPU-composited transforms, pauses after 25 seconds of inactivity, and switches off entirely in low-power mode (automatic below 30% battery when unplugged, or set in Settings).
-- Neural network training runs in a Web Worker and stops when finished.
-- The OCR engine (about 4 MB) loads only the first time you analyse a screen without an AI key.
+Open the Vercel URL on your phone and choose **Add to Home Screen**. Everything except laptop control works there.
 
 ## Security
 
-- The companion listens on **127.0.0.1 only**. It rejects requests whose `Host` header is not loopback (DNS-rebinding defence), and desktop actions need an allow-listed `Origin` (the local app, the bundled extension, and anything you add in `JARVIS_ORIGINS`) plus a JSON body, which forces a browser preflight.
-- It never runs a shell. It accepts a fixed list of actions; app names must match an installed (or running, for quit) app exactly, URLs must be http(s) or Spotify links, and typed text is passed to AppleScript as an argument rather than inserted into a script.
-- Pages are served with a strict Content-Security-Policy. All AI and web text is rendered as text, never as HTML.
-- Actions proposed by the AI are limited to open, search, play, remind, research and build-network. Quitting apps and typing only happen from your own commands. Screen text and research results are treated as data.
+- **Network:** the companion listens on 127.0.0.1 only. It rejects non-loopback `Host` headers and unknown `Origin`s, and it requires a JSON body, which forces a browser preflight.
+- **Commands:** it never runs a shell. It accepts a fixed list of actions with validated arguments, and passes user text to AppleScript as arguments, never inside the script. Settings panes and system toggles come from fixed lists.
+- **Rendering and AI:** a strict Content-Security-Policy applies, and all AI and web text is rendered as text. Screen text, pages and research results are treated as data. AI-proposed actions are limited to open, search, play, remind, research, quiz, image and nn. Quitting Chrome, sleeping the laptop and turning off Wi-Fi ask for confirmation.
+- **Keys and memory:** stored only in your browser.
 
 ## Tests
 
 ```bash
-npm test
-```
-
-Covers command understanding, reminder time parsing, the maths parser, memory search, calendar recurrence and time zones, fuzzy app matching, and neural-network training.
-
-## Files
-
-```
-index.html, css/jarvis.css      HUD interface
-js/app.js                       pipeline: hear → understand → act or ask
-js/brain.js                     provider racing, streaming, instant answers, deep think
-js/voice.js                     speech in/out, sentence-by-sentence streaming speech
-js/actions.js                   every command's behaviour
-js/memory.js                    IndexedDB memory with BM25 retrieval and fact learning
-js/calendar.js, js/core/ics.js  calendar feed, RRULE expansion, reminders
-js/research.js                  web, papers, books, videos, code, discussions
-js/vision.js                    screen capture, AI vision, OCR fallback
-js/nn/*                         neural network engine, datasets, studio, worker
-js/core/*                       intent parser, maths, search index, site lists
-api/research.js, api/ics.js     Vercel functions (also served by the companion)
-companion/jarvis-companion.mjs  local desktop bridge
-extension/                      optional global hotkey
+npm test   # 18 test groups: commands (English, Tamil), dates, maths, memory search, calendar, apps, neural networks, learning models, anomalies
 ```
