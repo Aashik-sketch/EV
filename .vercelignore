@@ -2,4 +2,8 @@ tests
 companion
 scripts
 extension
+trainer
+src
+supabase
 node_modules
+EV.cmd

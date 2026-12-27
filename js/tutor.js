@@ -2,7 +2,9 @@
 // and a daily training set. Every answer updates concept mastery (BKT) and the study log.
 import { complete, hasKeyed } from './brain.js';
 import { NETS, findNet, findNode, gradeAnswer } from './core/conceptnets.js';
-import { practise, recommend, newState } from './core/bkt.js';
+import { recommend, newState } from './core/bkt.js';
+import { record, states as courseStates, courses } from './mastery-store.js';
+import { ERROR_LABEL, ERROR_FIX } from './mastery/errordna.js';
 import { memory } from './memory.js';
 import { logEvent } from './study.js';
 import { h, md, openPanel } from './ui.js';
@@ -43,8 +45,8 @@ async function aiQuestion(topic) {
 }
 
 async function pickFromNet(netId) {
-  const net = NETS[netId];
-  const states = await memory.get('mastery.' + netId, {});
+  const net = NETS[netId] || (await courses())[netId];
+  const states = await courseStates(netId);
   const id = recommend(net, states) || Object.keys(net.nodes)[0];
   return { ...net.nodes[id].q, node: { net: netId, id, label: net.nodes[id].label } };
 }
@@ -61,20 +63,27 @@ export async function startQuiz(topic = '', { node = null, question = null } = {
     else if (hasKeyed()) q = await aiQuestion(topic || 'first-year engineering fundamentals');
     else q = await pickFromNet(netId || 'arrays');
   }
-  active = { ...q, topic: topic || q.node?.label || 'general', clue: 0, t0: Date.now() };
+  active = { ...q, topic: topic || q.node?.label || 'general', clue: 0, t0: Date.now(), kind: q.kind || 'recall', confidence: q.confidence ?? null };
   return `${q.node ? q.node.label + '. ' : ''}${q.text}  Take your time. Say "clue" if you want a hint.`;
 }
 
+// Training Wheels Protocol: each clue costs a quarter of the independent-recall credit.
 export function hint() {
   if (!active) return 'No question is open. Say "quiz me on" and a topic.';
-  if (active.clue < active.clues.length) return `Clue ${active.clue + 1}: ${active.clues[active.clue++]}`;
+  if (active.clue < active.clues.length) return `Training wheels, clue ${active.clue + 1}: ${active.clues[active.clue++]}`;
   const ans = active.answer || `The key ideas are: ${active.keys.join(', ')}.`;
   finish(0);
-  return `Here's the answer: ${ans} We'll come back to this one soon.`;
+  return `Here's the answer: ${ans} Spider-sense will bring this one back soon.`;
 }
 
-export async function answer(text) {
+export const activeQuestion = () => active;
+export function setConfidence(c) { if (active) active.confidence = Math.max(0, Math.min(1, c)); }
+
+// Returns the spoken reply; details (score, error class) are kept on lastResult for the Recall Arena.
+export let lastResult = null;
+export async function answer(text, { confidence } = {}) {
   if (!active) return null;
+  if (confidence != null) setConfidence(confidence);
   if (/^(?:i don'?t know|no idea|skip|reveal|tell me|give up|answer)$/i.test(text.trim())) { active.clue = active.clues.length; return hint(); }
   let score = gradeAnswer(text, active.keys), feedback = '';
   if (hasKeyed()) {
@@ -88,25 +97,40 @@ export async function answer(text) {
       feedback = [j.feedback, j.misconception ? `Watch out for: ${j.misconception}.` : ''].filter(Boolean).join(' ');
     } catch { /* keyword grade stands */ }
   }
+  const secs = Math.round((Date.now() - active.t0) / 1000);
   if (score >= 0.7) {
     const credit = Math.max(0.5, 1 - active.clue * 0.25);
-    const secs = Math.round((Date.now() - active.t0) / 1000);
-    finish(credit);
-    return `${feedback || 'Exactly right.'} Solved in ${secs} seconds${credit < 1 ? ' with clues' : ', no clues'}. Want another?`;
+    const r = await finish(score, { answer: text, feedback });
+    const calib = active === null && r?.confidenceNote ? ' ' + r.confidenceNote : '';
+    return `${feedback || 'Exactly right.'} Solved in ${secs} seconds${credit < 1 ? ' with clues' : ', no clues'}.${calib}${r?.stageUp ? ` ${r.label} is now ${r.stage}.` : ''} Want another?`;
   }
-  if (active.clue < active.clues.length) return `${feedback || 'Not quite.'} Here's a clue: ${active.clues[active.clue++]}`;
-  return `${feedback || 'Not yet.'} ${hint()}`;
+  if (active.clue < active.clues.length) {
+    active.wrong = { answer: text, feedback };
+    return `${feedback || 'Not quite.'} Here's a clue: ${active.clues[active.clue++]}`;
+  }
+  const ans = active.answer || `The key ideas are: ${active.keys.join(', ')}.`;
+  const r = await finish(score, { answer: text, feedback });
+  return `${feedback || 'Not yet.'} Here's the answer: ${ans}${r?.error ? ` Villain file: ${ERROR_LABEL[r.error]}. ${ERROR_FIX[r.error]}` : ''}`;
 }
 
-async function finish(credit) {
+async function finish(score, { answer: given = '', feedback = '' } = {}) {
   const q = active;
   active = null;
-  logEvent('quiz', { topic: q.topic, credit, secs: (Date.now() - q.t0) / 1000, clues: q.clue });
-  if (q.node) {
-    const key = 'mastery.' + q.node.net;
-    const states = await memory.get(key, {});
-    await memory.set(key, practise(NETS[q.node.net], states, q.node.id, credit));
+  const secs = (Date.now() - q.t0) / 1000;
+  logEvent('quiz', { topic: q.topic, credit: score >= 0.7 ? Math.max(0.5, 1 - q.clue * 0.25) : 0, secs, clues: q.clue });
+  if (!q.node) { lastResult = { score, error: null }; return null; }
+  const before = (await courseStates(q.node.net))[q.node.id];
+  const r = await record({ course: q.node.net, concept: q.node.id, kind: q.kind, correct: score, confidence: q.confidence, hints: q.clue, secs,
+    answer: given || q.wrong?.answer || '', expected: q.answer || '', keys: q.keys || [], feedback: feedback || q.wrong?.feedback || '' });
+  const { stage: stageOf, upgrade } = await import('./mastery/learner.js');
+  const prevStage = stageOf(upgrade(before));
+  let confidenceNote = '';
+  if (q.confidence != null) {
+    if (q.confidence >= 0.8 && score < 0.5) confidenceNote = 'You were sure and it was wrong: that is the most valuable mistake to fix.';
+    else if (q.confidence <= 0.3 && score >= 0.7) confidenceNote = 'You knew more than you thought.';
   }
+  lastResult = { score, error: r.error, stage: r.stage, prevStage, label: q.node.label };
+  return { ...r, stageUp: r.stage !== prevStage && score >= 0.7, label: q.node.label, confidenceNote };
 }
 
 async function weakestNet() {
@@ -188,4 +212,36 @@ function webPath(chain) {
     el('text', { x, y: y + (i % 2 && i < n - 1 ? -40 : 52), class: 'nodelabel', 'text-anchor': 'middle' }, chain[i].concept);
   });
   return svg;
+}
+
+// ---------- Oral viva simulator: an examiner who grades reasoning, asks "why", and never grades accent ----------
+let viva = null;
+export const vivaActive = () => !!viva;
+export async function startViva(topic) {
+  if (!hasKeyed()) return 'The viva needs a free AI key: say "save key" and paste one.';
+  const r = await complete({ system: 'You are a fair, sharp oral examiner for first-year engineering. Ask ONE opening conceptual question about the topic. Reply with the question only.', user: `Topic: ${topic}`, maxTokens: 120, temperature: 0.6 });
+  viva = { topic, round: 1, transcript: [{ q: r.text.trim() }], t0: Date.now() };
+  return `Viva on ${topic}. Four questions; I grade your reasoning, not your accent. First: ${r.text.trim()}`;
+}
+export async function vivaAnswer(text) {
+  const v = viva;
+  v.transcript[v.transcript.length - 1].a = text;
+  const r = await complete({
+    system: 'You are the examiner. Grade the last answer for reasoning quality. JSON only: {"score": 0-1, "feedback": "one sentence", "next": "a follow-up question that probes WHY or a harder case, or empty if this was round 4"}',
+    user: `Topic: ${v.topic}\nRound ${v.round} of 4\n` + v.transcript.map((t, i) => `Q${i + 1}: ${t.q}\nA${i + 1}: ${t.a || ''}`).join('\n'), maxTokens: 220, temperature: 0.2,
+  });
+  let j;
+  try { j = JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1)); } catch { j = { score: 0.5, feedback: '', next: '' }; }
+  v.transcript[v.transcript.length - 1].score = +j.score || 0;
+  const node = findNode(v.topic);
+  if (node) await record({ course: node.net, concept: node.id, kind: 'viva', correct: +j.score || 0, hints: 0, secs: (Date.now() - v.t0) / 1000, answer: text, feedback: j.feedback || '' });
+  if (v.round >= 4 || !j.next) {
+    const avg = v.transcript.reduce((a, t) => a + (t.score || 0), 0) / v.transcript.length;
+    viva = null;
+    return `${j.feedback || ''} Viva complete: ${Math.round(avg * 100)} out of 100 for reasoning.`;
+  }
+  v.round++;
+  v.transcript.push({ q: j.next });
+  v.t0 = Date.now();
+  return `${j.feedback || ''} Next: ${j.next}`;
 }

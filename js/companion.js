@@ -11,7 +11,7 @@ export const companion = {
 
   async check() {
     try {
-      const r = await fetch(this.base() + '/bridge/status', { signal: AbortSignal.timeout(900), cache: 'no-store' });
+      const r = await fetch(this.base() + '/bridge/status', { signal: AbortSignal.timeout(3000), cache: 'no-store' });
       if (!r.ok) throw new Error('status ' + r.status);
       state = { ok: true, ...(await r.json()) };
     } catch {
@@ -21,7 +21,8 @@ export const companion = {
   },
 
   async call(action, body = {}) {
-    if (!state.ok && !(await this.check())) throw new Error('The EV companion is not running. Start it with: npm start');
+    if (!state.ok && !(await this.check())) throw new Error('The EV companion is not running. Double-click EV.cmd (Windows) or run npm start.');
+    if (!state.apps?.length && (action === 'open-app')) await this.check();
     const r = await fetch(this.base() + '/bridge/' + action, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000),
     });

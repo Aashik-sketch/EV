@@ -1,3 +1,7 @@
 node_modules
 .vercel
 .DS_Store
+models/*
+!models/README.md
+trainer/data/
+__pycache__/

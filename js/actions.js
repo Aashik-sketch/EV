@@ -19,7 +19,8 @@ function resolve(targetRaw) {
   if (url) return { kind: 'url', url, label: t };
   const alias = APP_ALIASES[t];
   if (companion.ok && !wantsSite) {
-    const app = matchApp(alias || t, companion.apps, memory.usage || {}) || (alias ? null : null);
+    // Try the Mac-style alias and the words as spoken: Windows names apps differently ("Word", "Sticky Notes", "Settings").
+    const app = (alias && matchApp(alias, companion.apps, memory.usage || {})) || matchApp(t, companion.apps, memory.usage || {});
     if (app) return { kind: 'app', name: app, label: app };
   }
   if (SITES[t]) return { kind: 'url', url: SITES[t], label: t };
@@ -58,11 +59,11 @@ async function open(target) {
 }
 
 async function close(target) {
-  if (!companion.ok) return { say: 'Closing apps needs the EV companion running on this laptop. Start it with npm start.' };
+  if (!companion.ok) return { say: 'Closing apps needs the EV companion on this laptop. On Windows, double-click EV.cmd; it starts the companion and opens me.' };
   const st = await companion.call('running');
   const t = target.replace(/^(?:the|my)\s+/, '').replace(/\s+(?:app|application)$/, '');
   if (/^(?:all|everything|all apps)$/.test(t)) return { say: 'I will not quit every app at once. Name the one you want closed.' };
-  const app = matchApp(APP_ALIASES[t] || t, st.running || []);
+  const app = (APP_ALIASES[t] && matchApp(APP_ALIASES[t], st.running || [])) || matchApp(t, st.running || []);
   if (!app) return { say: `${target} doesn't seem to be running.` };
   const run = async () => { await companion.call('quit-app', { name: app }); return { say: `${app} closed.` }; };
   if (app === 'Google Chrome' && /Chrome/.test(navigator.userAgent)) return { say: 'Quitting Chrome will close me too, unless I am installed as an app. Say yes to confirm.', confirm: run };

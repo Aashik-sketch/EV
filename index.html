@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="ev-app" content="2">
+<meta name="ev-app" content="3">
 <meta name="theme-color" content="#060912">
 <meta name="description" content="E.V. — a voice-first AI study partner that lives in your laptop and phone.">
 <title>E.V.</title>
@@ -21,6 +21,7 @@
   <div class="brand"><span class="logo">E.V.</span><small>suit intelligence · study partner</small></div>
   <div class="chips">
     <div class="chip" id="chip-wake"><i></i><span>Wake</span></div>
+    <div class="chip" id="chip-suit"><i></i><span>Suit</span></div>
     <div class="chip" id="chip-ai"><i></i><span>AI</span></div>
     <div class="chip" id="chip-bridge"><i></i><span>Web only</span></div>
     <div class="chip" id="chip-cal"><i></i><span>Calendar</span></div>
@@ -55,6 +56,11 @@
   </section>
 
   <aside class="tower" aria-label="Modules">
+    <div class="floor v3"><i>★</i><b>Mastery Radar</b><p>Seven skills per concept, Spider-Sense for what is fading, your villain files and the Study Compiler.</p><button id="btn-radar">Open radar</button></div>
+    <div class="floor v3"><i>★</i><b>Recall Arena</b><p>One question at a time. Say how sure you are, answer, learn the cause of any mistake.</p><button id="btn-arena">Enter arena</button></div>
+    <div class="floor v3"><i>★</i><b>Web City 3D</b><p>Your course as a city: towers are concepts, webs are prerequisites.</p><button id="btn-city">Open city</button></div>
+    <div class="floor v3"><i>★</i><b>Syllabus Compiler</b><p>Paste a syllabus; get a learning graph with exam objectives.</p><button id="btn-syllabus">Compile</button></div>
+    <div class="floor v3"><i>★</i><b>Power Console</b><p>Suit mode, background jobs, storage, microphone.</p><button id="btn-power">Open console</button></div>
     <div class="floor"><i>01</i><b>Lens</b><p>Analyse what you highlighted or screenshotted, side by side with Google, papers, YouTube, books, images and professors.</p><button id="btn-lens">Open Lens</button></div>
     <div class="floor"><i>02</i><b>Read aloud</b><p>Reads a page or selection with the sentence highlighted. Click any sentence to explain it.</p><button id="btn-read">Read page</button></div>
     <div class="floor"><i>03</i><b>Tough questions</b><p>Conceptual questions with clues, like a friend who won't just tell you.</p><button id="btn-quiz">Quiz me</button></div>
@@ -64,7 +70,7 @@
     <div class="floor"><i>07</i><b>Create</b><p>Images and narrated explainer videos on any topic.</p><button id="btn-create">Create</button></div>
     <div class="floor"><i>08</i><b>Sub-agents</b><p>Researcher, analyst, skeptic and teacher work in parallel on hard tasks.</p><button id="btn-agents">Assemble</button></div>
     <div class="floor"><i>09</i><b>Neural studio</b><p>Build and train a real neural network for a dataset in seconds.</p><button id="btn-studio">Open studio</button></div>
-    <div class="floor"><i>10</i><b>Memory</b><p>Everything EV has learned about you.</p><button id="btn-memory">Open memory</button></div>
+    <div class="floor"><i>10</i><b>Memory Vault</b><p>What EV knows, why, and controls to edit, export or erase it.</p><button id="btn-memory">Open vault</button></div>
     <div class="floor"><i>11</i><b>Calendar</b><p>Today and tomorrow from Google Calendar.</p><button id="btn-calendar">Open calendar</button></div>
     <div class="floor try"><i>⟡</i><b>Try saying</b>
       <button data-say="Train me">"Train me"</button>
@@ -72,6 +78,8 @@
       <button data-say="Connect entropy and information">"Connect entropy and information"</button>
       <button data-say="Quiz me on sliding window">"Quiz me on sliding window"</button>
       <button data-say="Open bluetooth settings">"Open Bluetooth settings"</button>
+      <button data-say="Mastery radar">"Mastery radar"</button>
+      <button data-say="Explain recursion three ways">"Explain recursion three ways"</button>
       <button data-say="Think deeply about why ice floats">"Think deeply about why ice floats"</button>
     </div>
   </aside>
@@ -108,8 +116,8 @@
       <button type="button" id="test-voice" class="ghost">Test voices</button>
     </fieldset>
     <fieldset><legend>Hey EV and hotkey</legend>
-      <label>"Hey EV" wake word <select data-k="wake"><option value="auto">Auto: on when charging or battery above 40%</option><option value="on">Always on</option><option value="off">Off (push to talk only)</option></select></label>
-      <p class="dim">The wake word keeps the microphone open but only runs speech recognition when it hears speech. On-device recognition keeps audio on your laptop.</p>
+      <label>"Hey EV" wake word <select data-k="wake"><option value="off">Off (push to talk: press `)</option><option value="on">On</option><option value="auto">On, but pause below 30% battery</option></select></label>
+      <p class="dim">Windows: with the companion running, the offline Windows speech recogniser listens and opens EV when you say "Hey EV", even if EV is closed. Elsewhere this window listens. The microphone stays open while this is on.</p>
       <button type="button" id="ondevice-btn" class="ghost">Install on-device speech recognition</button>
       <label>Talk key <button type="button" id="hotkey-btn" class="ghost"></button></label>
       <label>Pause before I answer (ms) <input type="number" step="50" min="400" max="2500" data-k="endpointMs"></label>
@@ -151,6 +159,9 @@
       <label>Longitude <input type="number" step="0.0001" data-k="lon"></label>
       <button type="button" id="locate" class="ghost">Use my location</button>
       <label class="check"><input type="checkbox" data-k="hologram"> Hologram (draws only while EV is active)</label>
+      <label>Suit (power mode) <select data-k="suit"><option value="auto">Automatic</option><option value="stealth">Stealth suit: lowest power</option><option value="classic">Classic suit: balanced</option><option value="iron">Iron Spider: verification and 3D, best plugged in</option></select></label>
+      <label class="check"><input type="checkbox" data-k="verify"> Check maths and code answers (proof-carrying answers)</label>
+      <label class="check"><input type="checkbox" data-k="trackApps"> Study sessions: note which app is in front (companion, every 20 s)</label>
       <label>Low-power mode <select data-k="lowPower"><option value="auto">Auto (on battery below 30%)</option><option value="on">Always on</option><option value="off">Off</option></select></label>
     </fieldset>
   </div>

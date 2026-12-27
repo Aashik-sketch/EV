@@ -1,13 +1,22 @@
 {
   "name": "ev-assistant",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "description": "E.V. - a voice-first AI study partner (installable app) with an optional local companion for desktop control.",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node companion/ev-companion.mjs",
-    "test": "node --test tests/",
-    "app": "sh scripts/install-mac-app.sh"
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test tests/",
+    "app": "node scripts/install.mjs",
+    "train:xgb": "python3 trainer/mastery_xgb.py",
+    "train:gpt": "python3 trainer/tiny_gpt_tf.py"
+  },
+  "devDependencies": {
+    "three": "^0.170.0",
+    "typescript": "^5.9.3"
   }
 }

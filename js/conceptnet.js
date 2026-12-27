@@ -2,6 +2,8 @@
 // Brightness = your mastery (Bayesian Knowledge Tracing). Click a neuron for its idea, materials and a strengthening question.
 import { NETS, findNet, NET_PROMPT, validateNet } from './core/conceptnets.js';
 import { mastery, newState, recommend, summary } from './core/bkt.js';
+import { states as courseStates, addCourse, courses as allCourses } from './mastery-store.js';
+import { stage, upgrade } from './mastery/learner.js';
 import { complete, hasKeyed } from './brain.js';
 import { memory } from './memory.js';
 import { startQuiz } from './tutor.js';
@@ -12,13 +14,16 @@ const NS = 'http://www.w3.org/2000/svg';
 async function loadNet(topic) {
   const id = findNet(topic);
   if (id) return { id, net: NETS[id] };
+  const all = await allCourses();
+  const byName = Object.entries(all).find(([k, v]) => k === topic || (v.title || '').toLowerCase() === String(topic).toLowerCase());
+  if (byName) return { id: byName[0], net: byName[1] };
   const key = 'net.' + topic.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40);
-  const cached = await memory.get(key);
+  const cached = all[key] || (await memory.get(key));
   if (cached) return { id: key, net: cached };
   if (!hasKeyed()) return { id: 'arrays', net: NETS.arrays, note: `No AI key: showing the built-in Arrays network. Save a free key to build one for "${topic}".` };
   const r = await complete({ system: NET_PROMPT, user: `Topic: ${topic}`, maxTokens: 2200, temperature: 0.4 });
   const net = validateNet(JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1)));
-  await memory.set(key, net);
+  await addCourse(key, net);
   return { id: key, net };
 }
 
@@ -38,7 +43,7 @@ export async function openConceptNet(topic = 'arrays') {
   try { loaded = await loadNet(topic); } catch (e) { toast('Could not build that network: ' + (e.message || e[0]?.message), 'warn'); return ''; }
   const { id: netId, net } = loaded;
   const W = 980, H = 440;
-  const states = await memory.get('mastery.' + netId, {});
+  const states = await courseStates(netId);
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.classList.add('cnet');
@@ -76,7 +81,7 @@ function showNode(netId, id, n, states, side) {
   side.replaceChildren(
     h('h4', { text: n.label }),
     h('p', { text: n.idea }),
-    h('p', { class: 'dim', text: `Mastery ${Math.round(mastery(s) * 100)}% · ${s.attempts || 0} attempts · ${n.prereq?.length ? 'builds on ' + n.prereq.join(', ') : 'a foundation'}` }),
+    h('p', { class: 'dim', text: `Mastery ${Math.round(mastery(s) * 100)}% · stage: ${stage(upgrade(s))} · ${s.attempts || 0} attempts · ${n.prereq?.length ? 'builds on ' + n.prereq.join(', ') : 'a foundation'}` }),
     h('h5', { text: 'Materials' }),
     h('ul', { class: 'mats' }, (n.materials || []).map((m) => h('li', {}, h('span', { class: 'mtype', text: m.type }), h('a', { href: m.url, text: m.title })))),
     n.q ? h('button', { class: 'primary', text: 'Strengthen this neuron', onclick: async () => {

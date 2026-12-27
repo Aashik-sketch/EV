@@ -72,7 +72,7 @@ export async function openMemory() {
     h('div', { class: 'row' },
       h('button', { text: 'Export memory', onclick: async () => { const blob = new Blob([JSON.stringify(await memory.exportAll(), null, 1)], { type: 'application/json' }); const a = h('a', { download: 'ev-memory.json' }); a.href = URL.createObjectURL(blob); a.click(); } }),
       h('button', { text: 'Import', onclick: () => fileIn.click() }), fileIn,
-      h('button', { class: 'danger', text: 'Erase all memory', onclick: async () => { if (confirm('Erase every message, fact, note and reminder?')) { await memory.clearAll(); toast('Memory erased.'); $('#panel').close(); } } })),
+      h('button', { class: 'danger', text: 'Erase all memory', onclick: async () => { if (confirm('Erase every message, fact, note and reminder?')) { await memory.eraseAll(); toast('Memory erased.'); $('#panel').close(); } } })),
     h('p', { class: 'dim', text: 'Memory is stored only in this browser (IndexedDB, capped at about 6,000 messages). It never leaves your device except as context sent to the AI provider you chose.' }));
   openPanel('Memory core', body);
 }

@@ -11,8 +11,18 @@ export const DEFAULTS = {
   speak: true,
   followUp: true,
   hotkey: 'Backquote',
-  endpointMs: 850,
-  wake: 'auto',          // auto (charging or battery > 40%) | on | off  : "Hey EV" wake word
+  endpointMs: 1100,      // silence that ends a voice command; longer automatically after "and", "the", "of"…
+  wake: 'off',           // off | on | auto (pauses on low battery). Opt-in: the microphone stays open while on
+  suit: 'auto',          // auto | stealth (Eco) | classic (Balanced) | iron (Power boost)
+  memoryMode: 'progress',// off | progress (evidence + approved facts) | full (chat history too, auto-expiring)
+  retentionDays: 30,
+  verify: true,          // proof-carrying answers for maths/code/science (Classic and Iron Spider suits)
+  useChromeAI: true,     // Chrome's on-device model when available (free, offline)
+  useOwnModel: false,    // your trained EV-Me model (offline answers)
+  trackApps: false,      // study sessions: also note which app is in front (companion), every 60 s
+  supabaseUrl: '',
+  supabaseAnon: '',
+  syncEmail: '',
   persona: 'buddy',      // buddy | coach | professor
   keys: { groq: '', gemini: '', cerebras: '', openrouter: '', mistral: '', anthropic: '' },
   models: {
@@ -88,7 +98,7 @@ export function saveKey(raw, hint = '') {
   const key = String(raw).trim();
   let provider = SHAPES.find(([re]) => re.test(key))?.[1];
   const named = { claude: 'anthropic' }[hint] || hint;
-  if (!provider && current.keys[named] !== undefined && /^[A-Za-z0-9_\-]{20,200}$/.test(key)) provider = named;
+  if (!provider && current.keys[named] !== undefined && named && /^[A-Za-z0-9_\-]{20,200}$/.test(key)) provider = named;
   if (!provider) return null;
   const pool = splitKeys(current.keys[provider]);
   if (!pool.includes(key)) pool.push(key);

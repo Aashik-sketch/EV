@@ -7,7 +7,8 @@ import { parseIntent, parseWhen, cleanCommand, isFactual } from './core/intents.
 import { normalizeCommand, isTamil, t as tr } from './core/lang.js';
 import { IntentClassifier, SEED_EXAMPLES, SLOTLESS } from './core/classifier.js';
 import { hasKeyed, arms, stream, deepThink, instantAnswer, systemPrompt, splitAction, warmUp, complete } from './brain.js';
-import { initVoice, voice, startListening, stopListening, speak, stopSpeaking, SpeechStream, startWake, stopWake } from './voice.js';
+import { initVoice, voice, startListening, stopListening, speak, stopSpeaking, SpeechStream, startWake, stopWake, connectCompanionEvents } from './voice.js';
+import { initPower, onPower } from './power.js';
 import { companion } from './companion.js';
 import { runAction, runAiAction } from './actions.js';
 import { startScheduler, nextEvent, hasCalendar } from './calendar.js';
@@ -209,7 +210,9 @@ async function handle(raw, { fromVoice = false } = {}) {
   ui.addUser(text);
   ui.setLive('');
   memory.addMessage('user', text);
-  if (settings.get().autoLearn) memory.learnFrom(text);
+  // Facts are only suggested; nothing about you is stored until you approve it (Memory Vault, or say "yes, remember").
+  if (settings.get().autoLearn) for (const f of memory.candidates(text)) { ctx.suggestion = f; const sug = await memory.get('suggestions', []); if (!sug.includes(f)) { sug.push(f); await memory.set('suggestions', sug.slice(-20)); } }
+  if (ctx.suggestion && /^(?:yes,? )?remember(?: that| it)?$/i.test(cleanCommand(text))) { const f = ctx.suggestion; ctx.suggestion = null; await memory.addFact(f, 'approved'); return respond({ say: `Remembered: ${f}` }); }
   const lang = replyLang(text);
 
   let cmd = normalizeCommand(cleanCommand(text));
@@ -222,6 +225,8 @@ async function handle(raw, { fromVoice = false } = {}) {
     const at = parseWhen(cleanCommand(cmd));
     if (at) return respond(await runAction({ type: 'remind', text: p.text, at }, ctx));
   }
+  const v3 = await v3Command(cmd);
+  if (v3 !== null) return v3 ? respond(typeof v3 === 'string' ? { say: v3 } : v3) : respond({ silent: true });
   let intent = parseIntent(cmd);
   const label = labelOf(intent);
   if (label) rememberPhrasing(cmd, label);
@@ -265,10 +270,34 @@ function startDictation() {
   ui.setState('dictation');
   ui.toast('Dictating. Say "stop dictation" or press the key again, and I will type it where you were.');
 }
+// "Hey EV" is opt-in. On Windows the companion's offline recogniser listens (and opens EV if it is closed);
+// otherwise this window listens. Auto mode pauses on low battery.
 function applyWake() {
   const mode = settings.get().wake;
-  const ok = mode === 'on' || (mode === 'auto' && (!lastBattery || lastBattery.charging || lastBattery.level > 0.4));
-  if (ok && voice.supported) startWake(); else stopWake();
+  const low = mode === 'auto' && lastBattery && !lastBattery.charging && lastBattery.level < 0.3;
+  if (mode === 'off' || low) { if (voice.wakeOn) stopWake(); return; }
+  if (!voice.wakeOn) startWake(mode);
+}
+
+// EV 3 screens, loaded only when used.
+const lazy = (path, fn) => import(path).then((m) => m[fn]);
+async function v3Command(cmd) {
+  const s = cmd.toLowerCase().trim();
+  let m;
+  if (/^(?:open |show )?(?:the )?(?:mastery radar|radar|spider[- ]?sense|what(?:'s| is) fading|my mastery|mastery)$/.test(s)) return (await lazy('./screens/radar.js', 'openRadar'))();
+  if (/^(?:open |start )?(?:the )?(?:recall arena|arena|practice|practise|test my recall)$/.test(s)) return (await lazy('./screens/arena.js', 'openArena'))();
+  if (/^(?:start |open )?(?:an? )?exam (?:rehearsal|practice|mode)$/.test(s)) return (await lazy('./screens/arena.js', 'openArena'))(null, { rehearsal: true });
+  if (/^(?:open |show )?(?:the )?(?:web city|3d city|city|3d view|course city)$/.test(s)) return (await lazy('./screens/city3d.js', 'openCity'))(null, { onPick: (c) => lazy('./screens/arena.js', 'openArena').then((f) => f(c)) }) || '';
+  if (/^(?:open |show )?(?:the )?(?:memory vault|vault|my memory|privacy)$/.test(s)) return (await lazy('./screens/vault.js', 'openVault'))();
+  if (/^(?:open |show )?(?:the )?(?:power console|power|battery mode|suit mode|suits?)$/.test(s)) return (await lazy('./screens/vault.js', 'openPowerConsole'))();
+  if ((m = s.match(/^(?:switch to |use |activate )?(?:the )?(stealth|classic|iron spider|iron) suit$/))) { settings.setPath('suit', m[1].startsWith('iron') ? 'iron' : m[1]); return `${m[1].replace(/^\w/, (c) => c.toUpperCase())} suit on.`; }
+  if (/^(?:compile|import|add) (?:my |a )?(?:syllabus|course)$/.test(s)) { (await lazy('./features.js', 'openSyllabusCompiler'))((id) => lazy('./screens/city3d.js', 'openCity').then((f) => f(id))); return ''; }
+  if ((m = cmd.match(/^(?:break|counterexample(?: for)?|find a counterexample (?:to|for)|forge)\s*(?:this)?:?\s*(.*)$/i)) && /^(?:break|counterexample|find a counterexample|forge)/i.test(cmd)) { (await lazy('./features.js', 'openForge'))(m[1] || ''); return ''; }
+  if ((m = cmd.match(/^explain (.+?) (?:in )?three ways$/i))) return (await lazy('./features.js', 'openThreeWays'))(m[1]);
+  if ((m = cmd.match(/^(?:start (?:a |an )?)?(?:oral )?viva (?:on|about) (.+)$/i))) return (await lazy('./tutor.js', 'startViva'))(m[1]);
+  if ((m = cmd.match(/^(?:time machine|spider-?verse|compare my explanations?)(?: (?:for|of|on))? (.+)$/i))) { const r = await (await lazy('./features.js', 'timeMachine'))(m[1]); return r.say; }
+  if ((await import('./tutor.js')).vivaActive() && !/^(?:stop|cancel)/.test(s)) return (await lazy('./tutor.js', 'vivaAnswer'))(cmd);
+  return null;
 }
 
 async function alert(a) {
@@ -306,15 +335,14 @@ function activity() {
   idleTimer = setTimeout(() => { if (!voice.listening && !voice.speaking) document.body.classList.add('idle'); }, 25e3);
 }
 function applyPower(b) {
-  const mode = settings.get().lowPower;
-  const low = mode === 'on' || (mode === 'auto' && b && !b.charging && b.level < 0.3) || matchMedia('(prefers-reduced-motion: reduce)').matches;
-  document.body.classList.toggle('lowpower', !!low);
   if (b) ui.chip('chip-battery', `${Math.round(b.level * 100)}%${b.charging ? ' ⚡' : ''}`, b.level > 0.2);
 }
 
 // ---------- boot ----------
 async function boot() {
   initPanels({ handle, refreshHud, onSettingsChange: () => { refreshHud(); applyPower(lastBattery); applyWake(); } });
+  initPower();
+  onPower((p) => ui.chip('chip-suit', { stealth: 'Stealth', classic: 'Classic', iron: 'Iron Spider' }[p.suit] || p.suit, p.suit !== 'iron'));
   initLens({ quiz: (t) => runAction({ type: 'quiz', topic: t }, ctx).then(respond), conceptNet: (t) => openConceptNet(t), read: (src) => openReader(src), userName: () => settings.get().name, setPendingQuestion: () => {} });
   await memory.init();
   memory.usage = await memory.get('usage', {});
@@ -375,7 +403,12 @@ async function boot() {
   on('#btn-daily', () => handle('train me'));
   on('#btn-agents', () => { const t = prompt('What complex task should the agents work on?'); if (t) handle('use agents to ' + t); });
   on('#btn-studio', () => openStudio(''));
-  on('#btn-memory', openMemory);
+  on('#btn-memory', () => lazy('./screens/vault.js', 'openVault').then((f) => f()));
+  on('#btn-radar', () => handle('mastery radar'));
+  on('#btn-arena', () => handle('recall arena'));
+  on('#btn-city', () => handle('web city'));
+  on('#btn-power', () => handle('power console'));
+  on('#btn-syllabus', () => handle('compile my syllabus'));
   on('#btn-calendar', openCalendarPanel);
   on('#btn-settings', openSettings);
 
@@ -404,7 +437,7 @@ async function boot() {
   ui.setState('idle');
   refreshHud();
   activity();
-  companion.check().then(refreshHud);
+  companion.check().then(() => { refreshHud(); connectCompanionEvents(); applyWake(); });
   battery((b) => { lastBattery = b; applyPower(b); applyWake(); refreshHud(); }).catch(() => {});
   applyPower(null);
   weather().then((w) => ui.$('#weather').replaceChildren(ui.h('b', { text: `${w.temp}°` }), ui.h('span', { text: ` ${w.text}` }), ui.h('small', { text: `${w.place} · ${w.today.min}–${w.today.max}° · rain ${w.today.rain}%` }))).catch(() => {});

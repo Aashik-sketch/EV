@@ -26,7 +26,7 @@ export function startStudy(topic = '') {
     sess.lastTick = now;
     const idle = now - lastInput > IDLE_MS && document.hidden;
     let app = document.hidden ? 'elsewhere' : 'EV';
-    if (companion.ok) app = (await companion.call('frontmost').catch(() => ({}))).app || app;
+    if (companion.ok && settings.get().trackApps) app = (await companion.call('frontmost').catch(() => ({}))).app || app;
     sess.apps[app] = (sess.apps[app] || 0) + dt;
     const isDistraction = distract.some((d) => app.toLowerCase().includes(d));
     if (isDistraction) sess.distractions += dt; else if (idle) sess.idleMs += dt; else sess.focusMs += dt;

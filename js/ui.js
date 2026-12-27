@@ -15,6 +15,7 @@ export function h(tag, attrs = {}, ...kids) {
     if (v == null || v === false) continue;
     if (k === 'class') el.className = v;
     else if (k === 'text') el.textContent = v;
+    else if (k === 'style') { for (const decl of String(v).split(';')) { const i = decl.indexOf(':'); if (i > 0) el.style.setProperty(decl.slice(0, i).trim(), decl.slice(i + 1).trim()); } }
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
     else if (k === 'href') { const u = safeUrl(v); if (u) { el.href = u; el.target = '_blank'; el.rel = 'noopener noreferrer'; } }
     else if (k === 'src') { const u = safeUrl(v, true); if (u) el.src = u; }
