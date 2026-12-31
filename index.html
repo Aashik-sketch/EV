@@ -115,34 +115,49 @@
       <label class="check"><input type="checkbox" data-k="followUp"> Keep listening for a follow-up after a voice answer</label>
       <button type="button" id="test-voice" class="ghost">Test voices</button>
     </fieldset>
-    <fieldset><legend>Hey EV and hotkey</legend>
+    <fieldset><legend>Hey EV, voice engine and hotkey</legend>
       <label>"Hey EV" wake word <select data-k="wake"><option value="off">Off (push to talk: press `)</option><option value="on">On</option><option value="auto">On, but pause below 30% battery</option></select></label>
-      <p class="dim">Windows: with the companion running, the offline Windows speech recogniser listens and opens EV when you say "Hey EV", even if EV is closed. Elsewhere this window listens. The microphone stays open while this is on.</p>
-      <button type="button" id="ondevice-btn" class="ghost">Install on-device speech recognition</button>
+      <label>Wake engine <select data-k="wakeEngine"><option value="auto">Automatic (offline EV engine if installed)</option><option value="local">Offline EV engine (Vosk + faster-whisper)</option><option value="windows">Windows speech</option><option value="browser">This browser window</option></select></label>
+      <label>Speech to text <select data-k="sttEngine"><option value="auto">Automatic (offline engine if installed)</option><option value="local">Offline engine (faster-whisper)</option><option value="browser">Browser (needs internet)</option></select></label>
+      <p class="dim">Windows: run <code>EV-setup.cmd</code> once. It installs the offline EV voice engine (about 200 MB), so "Hey EV" and app commands work with no internet, even when this window is closed. Allow microphone access for desktop apps in Windows Settings → Privacy &amp; security → Microphone.</p>
+      <p id="voice-status" class="dim">Voice engine: not checked yet.</p>
+      <div class="row"><button type="button" id="voice-doctor" class="ghost">Check voice engine and apps</button><button type="button" id="ondevice-btn" class="ghost">Install on-device browser speech</button></div>
       <label>Talk key <button type="button" id="hotkey-btn" class="ghost"></button></label>
       <label>Pause before I answer (ms) <input type="number" step="50" min="400" max="2500" data-k="endpointMs"></label>
     </fieldset>
     <fieldset><legend>AI brain: free keys, rotated automatically</legend>
-      <p class="dim">Paste one or more keys per provider, separated by commas, or just say "save key" and paste it. EV learns which keys answer fastest, rests any that hit their daily limit, and answers without AI (like Google Assistant) when everything is slow.</p>
+      <p class="dim">EV always answers. With no working key it uses a local model, then the keyless AI, then a web summary. Paste one or more keys per provider (comma separated), or say "save key" and paste it. EV finds the models each key can use, rests keys that hit a limit, and tells you exactly what is wrong.</p>
       <label>Groq <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">free key</a> <input type="password" data-k="keys.groq" placeholder="gsk_…, gsk_…"></label>
-      <label>Cerebras <a href="https://cloud.cerebras.ai" target="_blank" rel="noopener noreferrer">free key</a> <input type="password" data-k="keys.cerebras" placeholder="csk-…"></label>
       <label>Gemini <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">free key</a> <input type="password" data-k="keys.gemini" placeholder="AIza…"></label>
-      <label>Mistral <a href="https://console.mistral.ai/api-keys" target="_blank" rel="noopener noreferrer">free key</a> <input type="password" data-k="keys.mistral"></label>
+      <label>Cerebras <a href="https://cloud.cerebras.ai" target="_blank" rel="noopener noreferrer">free key</a> <input type="password" data-k="keys.cerebras" placeholder="csk-…"></label>
       <label>OpenRouter <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">free key</a> <input type="password" data-k="keys.openrouter" placeholder="sk-or-…"></label>
-      <label>Claude (paid, optional) <a href="https://console.anthropic.com" target="_blank" rel="noopener noreferrer">key</a> <input type="password" data-k="keys.anthropic" placeholder="sk-ant-…"></label>
-      <label class="check"><input type="checkbox" data-k="race"> Race the two fastest and use whichever answers first</label>
-      <label>Switch to an instant answer if the AI is slower than (ms) <input type="number" step="100" min="500" max="6000" data-k="fastBudgetMs"></label>
-      <label class="check"><input type="checkbox" data-k="usePollinations"> Free keyless AI (about one question per 45 s)</label>
-      <label class="check"><input type="checkbox" data-k="useOllama"> Local Ollama</label>
-      <label class="check"><input type="checkbox" data-k="autoLearn"> Learn about me from our conversations</label>
-      <button type="button" id="stats-btn" class="ghost">Show provider learning</button>
-      <details><summary>Models</summary>
-        <label>Groq <input data-k="models.groq"></label><label>Cerebras <input data-k="models.cerebras"></label><label>Gemini <input data-k="models.gemini"></label>
-        <label>Mistral <input data-k="models.mistral"></label><label>OpenRouter <input data-k="models.openrouter"></label><label>Claude <input data-k="models.anthropic"></label><label>Ollama <input data-k="models.ollama"></label>
+      <label>NVIDIA NIM <a href="https://build.nvidia.com" target="_blank" rel="noopener noreferrer">free key</a> <input type="password" data-k="keys.nvidia" placeholder="nvapi-…"></label>
+      <label>Hugging Face <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener noreferrer">free token</a> <input type="password" data-k="keys.huggingface" placeholder="hf_…"></label>
+      <label>Mistral <a href="https://console.mistral.ai/api-keys" target="_blank" rel="noopener noreferrer">free key</a> <input type="password" data-k="keys.mistral"></label>
+      <label>OpenCode Zen <a href="https://opencode.ai/zen" target="_blank" rel="noopener noreferrer">key</a> <input type="password" data-k="keys.opencode"></label>
+      <p class="dim">OpenCode's free models only work inside the OpenCode app (their rule); EV can use paid Zen models with this key. NVIDIA and OpenCode block browsers, so EV sends them through the companion or the Vercel relay.</p>
+      <details><summary>Any OpenAI-compatible API</summary>
+        <label>Base URL <input data-k="customBase" placeholder="https://api.together.xyz/v1"></label>
+        <label>Model <input data-k="customModel"></label>
+        <label>Key <input type="password" data-k="keys.custom"></label>
       </details>
+      <label>Claude (paid, optional) <a href="https://console.anthropic.com" target="_blank" rel="noopener noreferrer">key</a> <input type="password" data-k="keys.anthropic" placeholder="sk-ant-…"></label>
+      <div class="row"><button type="button" id="test-keys" class="primary">Test my keys</button><button type="button" id="stats-btn" class="ghost">Show provider learning</button></div>
+      <div id="keys-report"></div>
+      <label class="check"><input type="checkbox" data-k="race"> Race two providers per question (faster, but uses free quota twice as fast)</label>
+      <label>Switch to an instant answer if the AI is slower than (ms) <input type="number" step="100" min="500" max="6000" data-k="fastBudgetMs"></label>
+      <label class="check"><input type="checkbox" data-k="autoLearn"> Learn about me from our conversations</label>
+    </fieldset>
+    <fieldset><legend>Local AI (no key, works offline)</legend>
+      <label>Use AI running on this laptop <select data-k="useLocal"><option value="auto">Yes, when found</option><option value="off">No</option></select></label>
+      <p class="dim">EV finds EV Brain (installed by <code>EV-setup.cmd</code>: llama.cpp with a 1 GB Qwen model, started only when you ask and stopped after 5 idle minutes), Ollama, LM Studio and Jan automatically.</p>
+      <p id="local-status" class="dim">Local AI: not checked yet.</p>
+      <button type="button" id="local-check" class="ghost">Find local AI</button>
+      <label class="check"><input type="checkbox" data-k="useChromeAI"> Chrome's built-in on-device model, when available</label>
+      <label class="check"><input type="checkbox" data-k="usePollinations"> Free keyless cloud AI (about one question a minute)</label>
     </fieldset>
     <fieldset><legend>Desktop companion</legend>
-      <p class="dim">Opens and quits apps and settings, types into other apps, grabs highlighted text, takes screenshots and controls music. Run <code>npm start</code> in the EV folder.</p>
+      <p class="dim">Opens and closes any app, opens Windows settings, types into other apps, grabs highlighted text, takes screenshots and controls music. Windows: double-click <code>EV.cmd</code>. Mac: <code>npm start</code>.</p>
       <label>Companion address <input data-k="companionUrl"></label>
       <button type="button" id="test-bridge" class="ghost">Test connection</button>
     </fieldset>

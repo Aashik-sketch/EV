@@ -1,6 +1,8 @@
 // Tutor: tough conceptual questions with a clue ladder (like a friend who won't just tell you), concept bridges,
 // and a daily training set. Every answer updates concept mastery (BKT) and the study log.
-import { complete, hasKeyed } from './brain.js';
+import { complete, canThink } from './brain.js';
+import { sentences } from './core/summarize.js';
+import { tokenize } from './core/bm25.js';
 import { NETS, findNet, findNode, gradeAnswer } from './core/conceptnets.js';
 import { recommend, newState } from './core/bkt.js';
 import { record, states as courseStates, courses } from './mastery-store.js';
@@ -44,6 +46,30 @@ async function aiQuestion(topic) {
   return { text: String(j.text), clues: (j.clues || []).map(String).slice(0, 3), keys: (j.keys || []).map((k) => String(k).toLowerCase()), answer: String(j.answer || '') };
 }
 
+// Keyless tough question for any topic: built from the Wikipedia article, graded on the article's own key terms.
+const STOP = new Set(['which', 'their', 'there', 'these', 'those', 'about', 'other', 'being', 'where', 'while', 'within', 'between', 'using', 'often', 'known', 'called', 'also', 'such', 'many', 'used', 'more', 'most', 'into', 'from', 'that', 'this', 'with', 'they', 'have', 'been', 'were', 'than', 'then', 'when', 'what', 'some', 'each', 'only', 'very']);
+export async function wikiQuestion(topic) {
+  const signal = AbortSignal.timeout(6000);
+  const s = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(topic)}&srlimit=1&format=json&origin=*`, { signal }).then((r) => r.json());
+  const title = s?.query?.search?.[0]?.title;
+  if (!title) throw new Error('no article');
+  const sum = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`, { signal }).then((r) => r.json());
+  return questionFromText(title, sum.extract || '');
+}
+export function questionFromText(title, text) {
+  const S = sentences(text);
+  if (!S.length) throw new Error('no text');
+  const own = new Set(tokenize(title));
+  const counts = new Map();
+  for (const t of tokenize(S.slice(0, 4).join(' '))) if (t.length > 4 && !own.has(t) && !STOP.has(t) && !/^\d+$/.test(t)) counts.set(t, (counts.get(t) || 0) + 1);
+  const keys = [...counts].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length).slice(0, 5).map(([w]) => w);
+  const mask = (x) => x.replace(new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), 'it');
+  return {
+    text: `Explain ${title} from first principles: what is it, how does it work, and why does it matter? Use your own words.`,
+    clues: [mask(S[0]).slice(0, 220), `A strong answer uses ideas like: ${keys.slice(0, 3).join(', ')}.`],
+    keys, answer: S.slice(0, 2).join(' '), source: 'Wikipedia',
+  };
+}
 async function pickFromNet(netId) {
   const net = NETS[netId] || (await courses())[netId];
   const states = await courseStates(netId);
@@ -59,9 +85,12 @@ export async function startQuiz(topic = '', { node = null, question = null } = {
   if (named && NETS[named.net].nodes[named.id].q) q = { ...NETS[named.net].nodes[named.id].q, node: named };
   if (!q) {
     const netId = findNet(topic) || (!topic ? (await weakestNet()) : null);
-    if (netId && (!topic || !hasKeyed() || /^(?:arrays?|graphs?|dp|dynamic programming)$/i.test(topic.trim()))) q = await pickFromNet(netId);
-    else if (hasKeyed()) q = await aiQuestion(topic || 'first-year engineering fundamentals');
-    else q = await pickFromNet(netId || 'arrays');
+    // Built-in nets first (no AI needed), then an AI question, then a Wikipedia question, then a puzzle.
+    if (netId && (!topic || /^(?:arrays?|graphs?|dp|dynamic programming)$/i.test(topic.trim()))) q = await pickFromNet(netId);
+    if (!q && topic && canThink()) q = await aiQuestion(topic).catch(() => null);
+    if (!q && topic) q = await wikiQuestion(topic).catch(() => null);
+    if (!q && netId) q = await pickFromNet(netId);
+    if (!q) q = PUZZLES[Math.floor(Math.random() * PUZZLES.length)];
   }
   active = { ...q, topic: topic || q.node?.label || 'general', clue: 0, t0: Date.now(), kind: q.kind || 'recall', confidence: q.confidence ?? null };
   return `${q.node ? q.node.label + '. ' : ''}${q.text}  Take your time. Say "clue" if you want a hint.`;
@@ -86,7 +115,7 @@ export async function answer(text, { confidence } = {}) {
   if (confidence != null) setConfidence(confidence);
   if (/^(?:i don'?t know|no idea|skip|reveal|tell me|give up|answer)$/i.test(text.trim())) { active.clue = active.clues.length; return hint(); }
   let score = gradeAnswer(text, active.keys), feedback = '';
-  if (hasKeyed()) {
+  if (canThink()) {
     try {
       const r = await complete({
         system: 'You grade a student answer like a kind but honest friend. JSON only: {"score": 0 to 1, "feedback": "1-2 sentences: what was right, the exact gap if any", "misconception": "short or empty"}',
@@ -175,14 +204,17 @@ async function wikiLinks(title) {
 
 export async function connect(a, b) {
   let chain, insight;
-  if (hasKeyed()) {
-    const r = await complete({
-      system: 'Find the most illuminating chain of 2 to 4 intermediate ideas that connects concept A to concept B. JSON only: {"chain":[{"concept":"A"},{"concept":"…","link":"how it connects to the previous one, 8 words"},…,{"concept":"B","link":"…"}],"insight":"the surprising shared principle, one sentence"}',
-      user: `A: ${a}\nB: ${b}`, maxTokens: 400, temperature: 0.5,
-    });
-    const j = JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1));
-    chain = j.chain; insight = j.insight;
-  } else {
+  if (canThink()) {
+    try {
+      const r = await complete({
+        system: 'Find the most illuminating chain of 2 to 4 intermediate ideas that connects concept A to concept B. JSON only: {"chain":[{"concept":"A"},{"concept":"…","link":"how it connects to the previous one, 8 words"},…,{"concept":"B","link":"…"}],"insight":"the surprising shared principle, one sentence"}',
+        user: `A: ${a}\nB: ${b}`, maxTokens: 400, temperature: 0.5,
+      });
+      const j = JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1));
+      if (Array.isArray(j.chain) && j.chain.length >= 2) { chain = j.chain; insight = j.insight; }
+    } catch { /* offline bridge below */ }
+  }
+  if (!chain) {
     // Offline: articles that discuss both ideas are the best bridges; shared links are the fallback.
     const [bridges, la, lb] = await Promise.all([wikiBridges(a, b).catch(() => []), wikiLinks(a).catch(() => new Set()), wikiLinks(b).catch(() => new Set())]);
     const shared = [...la].filter((x) => lb.has(x) && !JUNK.test(x) && !/^\d|^[A-Z][a-z]+ [A-Z][a-z]+$/.test(x));
@@ -218,8 +250,12 @@ function webPath(chain) {
 let viva = null;
 export const vivaActive = () => !!viva;
 export async function startViva(topic) {
-  if (!hasKeyed()) return 'The viva needs a free AI key: say "save key" and paste one.';
-  const r = await complete({ system: 'You are a fair, sharp oral examiner for first-year engineering. Ask ONE opening conceptual question about the topic. Reply with the question only.', user: `Topic: ${topic}`, maxTokens: 120, temperature: 0.6 });
+  const r = canThink() ? await complete({ system: 'You are a fair, sharp oral examiner for first-year engineering. Ask ONE opening conceptual question about the topic. Reply with the question only.', user: `Topic: ${topic}`, maxTokens: 120, temperature: 0.6 }).catch(() => null) : null;
+  if (!r) {
+    // Keyless viva: a first-principles question graded on key terms, through the normal quiz flow.
+    const t = await startQuiz(topic);
+    return `The AI examiner is not reachable right now (no working key), so here is a keyword-graded question instead. ${t}`;
+  }
   viva = { topic, round: 1, transcript: [{ q: r.text.trim() }], t0: Date.now() };
   return `Viva on ${topic}. Four questions; I grade your reasoning, not your accent. First: ${r.text.trim()}`;
 }
@@ -229,7 +265,8 @@ export async function vivaAnswer(text) {
   const r = await complete({
     system: 'You are the examiner. Grade the last answer for reasoning quality. JSON only: {"score": 0-1, "feedback": "one sentence", "next": "a follow-up question that probes WHY or a harder case, or empty if this was round 4"}',
     user: `Topic: ${v.topic}\nRound ${v.round} of 4\n` + v.transcript.map((t, i) => `Q${i + 1}: ${t.q}\nA${i + 1}: ${t.a || ''}`).join('\n'), maxTokens: 220, temperature: 0.2,
-  });
+  }).catch(() => null);
+  if (!r) { viva = null; return 'I lost the AI examiner (a key failed or hit its free limit), so the viva has stopped. Say "quiz me on ' + v.topic + '" for keyword-graded questions.'; }
   let j;
   try { j = JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1)); } catch { j = { score: 0.5, feedback: '', next: '' }; }
   v.transcript[v.transcript.length - 1].score = +j.score || 0;

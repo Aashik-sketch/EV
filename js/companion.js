@@ -7,6 +7,7 @@ export const companion = {
   get ok() { return state.ok; },
   get apps() { return state.apps || []; },
   get platform() { return state.platform; },
+  get wake() { return state.wake || null; },
   base() { return String(settings.get().companionUrl || 'http://127.0.0.1:7777').replace(/\/+$/, ''); },
 
   async check() {
@@ -27,7 +28,7 @@ export const companion = {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000),
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || 'Companion error ' + r.status);
+    if (!r.ok) throw Object.assign(new Error(j.error || 'Companion error ' + r.status), { status: r.status, suggestions: j.suggestions || null });
     return j;
   },
 };

@@ -1,6 +1,6 @@
 // Create: images (free, keyless via Pollinations) and narrated explainer videos rendered on a canvas,
 // exportable as a WebM file. Rendering runs only while a video plays.
-import { complete, hasKeyed } from './brain.js';
+import { complete, canThink } from './brain.js';
 import { summarize } from './core/summarize.js';
 import { instantAnswer } from './brain.js';
 import { speak, stopSpeaking } from './voice.js';
@@ -26,13 +26,14 @@ export function createImage(prompt) {
 }
 
 async function script(topic) {
-  if (hasKeyed()) {
+  if (canThink()) {
     const r = await complete({
       system: 'Write a 5-scene explainer for a first-year engineering student. JSON only: {"title": string, "scenes":[{"heading": "≤6 words", "bullets": ["≤10 words", "≤10 words"], "narration": "2 short spoken sentences", "visual": "a concrete image idea for this scene, 12 words"}]}',
       user: `Topic: ${topic}`, maxTokens: 900, temperature: 0.6,
-    });
-    const j = JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1));
-    if (j.scenes?.length) return j;
+    }).catch(() => null);
+    let j = null;
+    try { j = r && JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1)); } catch { /* offline script below */ }
+    if (j?.scenes?.length) return j;
   }
   const inst = await instantAnswer(topic, 4000).catch(() => null);
   const s = summarize(inst?.text || topic, { k: 4 });

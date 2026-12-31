@@ -2,7 +2,8 @@
 import { settings } from './settings.js';
 import { memory } from './memory.js';
 import { companion } from './companion.js';
-import { providers, complete, hasKeyed } from './brain.js';
+import { providers, complete, hasKeyed, explainFailure, testRoutes, findLocal, chromeAIStatus } from './brain.js';
+import { summarize } from './core/summarize.js';
 import { allVoices, speak, installOnDevice } from './voice.js';
 import { research, GROUPS, sourcesForPrompt } from './research.js';
 import { refreshCalendar, eventsOn, hasCalendar } from './calendar.js';
@@ -45,6 +46,46 @@ export function initPanels(a) {
     const st = banditStats();
     openPanel('Provider learning', h('div', {}, h('p', { class: 'dim', text: 'EV measures each key and provider and sends questions to the fastest healthy ones first.' }),
       h('ul', { class: 'facts' }, Object.entries(st).map(([arm, x]) => h('li', { text: `${arm}: ${Math.round(x.lat)} ms to first word · ${x.ok}/${x.n} succeeded${x.cool > Date.now() ? ' · resting (rate-limited)' : ''}` })))));
+  });
+  // Tests every saved key with a one-word request and says, in plain words, what is wrong with any that fail.
+  $('#test-keys').addEventListener('click', async (e) => {
+    const out = $('#keys-report');
+    e.target.disabled = true;
+    out.replaceChildren(h('p', { class: 'dim', text: 'Testing each key with a tiny request…' }));
+    try {
+      const rows = await testRoutes();
+      out.replaceChildren(rows.length
+        ? h('ul', { class: 'facts keys-report' }, rows.map((r) => h('li', { class: r.ok ? 'ok' : 'bad' },
+          h('b', { text: `${r.ok ? '✓' : '✗'} ${r.name}${/#[1-9]/.test(r.arm) ? ' key ' + (+r.arm.split('#')[1] + 1) : ''}` }),
+          h('span', { text: r.ok ? ` works · model ${r.model}` : ` ${r.help || r.cls}` }),
+          !r.ok && r.detail ? h('small', { class: 'dim', text: ' (' + r.detail + ')' }) : null)))
+        : h('p', { class: 'dim', text: 'No keys saved yet, and no local AI found. EV still answers with the keyless AI and web summaries.' }));
+    } catch (err) { out.replaceChildren(h('p', { class: 'warnline', text: 'Test failed: ' + (err.message || err) })); }
+    e.target.disabled = false;
+  });
+  $('#local-check').addEventListener('click', async () => {
+    const list = await findLocal(true).catch(() => []);
+    const brain = companion.ok ? (await companion.call('doctor').catch(() => null))?.brain : null;
+    $('#local-status').textContent = 'Local AI: ' + [
+      list.length ? list.map((l) => `${l.name} (${l.models.slice(0, 2).join(', ')})`).join('; ') : 'none running',
+      brain ? (brain.installed ? 'EV Brain installed' : 'EV Brain not installed (run EV-setup.cmd)') : (companion.ok ? '' : 'start the companion to use EV Brain'),
+      `Chrome on-device: ${chromeAIStatus()}`,
+    ].filter(Boolean).join(' · ');
+  });
+  $('#voice-doctor').addEventListener('click', async () => {
+    const el = $('#voice-status');
+    if (!(await companion.check())) { el.textContent = 'Companion not running. Windows: double-click EV.cmd (run EV-setup.cmd once first).'; return; }
+    el.textContent = 'Checking…';
+    try {
+      const d = await companion.call('doctor');
+      const v = d.voice || {};
+      el.textContent = [
+        `Apps found: ${typeof d.apps === 'number' ? d.apps : 'scan failed (' + (d.apps?.error || '?') + ')'}`,
+        `offline voice engine: ${v.local?.installed ? (v.local.running ? `running (wake ${v.local.wake || '?'}, speech ${v.local.stt || '?'})` : 'installed') : 'not installed (run EV-setup.cmd)'}`,
+        `"Hey EV": ${v.mode || 'off'}${v.engine && v.engine !== 'off' ? ' via ' + v.engine : ''}`,
+        v.local?.error || v.windows?.error ? 'problem: ' + (v.local?.error || v.windows?.error) : '',
+      ].filter(Boolean).join(' · ');
+    } catch (err) { el.textContent = 'Check failed: ' + err.message; }
   });
   $('#test-bridge').addEventListener('click', async () => { const ok = await companion.check(); toast(ok ? `Companion connected · ${companion.apps.length} apps found` : 'Companion not reachable. Run npm start in the EV folder.', ok ? '' : 'warn'); app.refreshHud(); });
   $('#locate').addEventListener('click', () => navigator.geolocation.getCurrentPosition((p) => { settings.setPath('lat', +p.coords.latitude.toFixed(4)); settings.setPath('lon', +p.coords.longitude.toFixed(4)); settings.setPath('city', 'your location'); toast('Location saved.'); }, () => toast('Location permission denied.', 'warn')));
@@ -106,10 +147,11 @@ export async function runResearch(query, focus, respond) {
   const src = sourcesForPrompt(groups);
   const counts = Object.entries(groups).filter(([, v]) => v.length).map(([k, v]) => `${v.length} ${GROUPS[k].toLowerCase()}`).join(', ');
   if (!src.length) { summary.replaceChildren(h('p', { text: 'No results found.' })); return respond({ say: `I couldn't find anything on ${query}.` }); }
-  if (!providers().length || (!hasKeyed() && src.length > 0)) {
-    const first = src[0];
-    summary.replaceChildren(h('p', { text: `Found ${counts}.` }), first.snippet ? h('p', { text: first.snippet }) : null);
-    return respond({ say: `I found ${counts}. Top result: ${first.title}.${hasKeyed() ? '' : ' Add a free AI key for a written summary.'}` });
+  if (!providers().length || !hasKeyed()) {
+    // No key: an extractive summary of the sources (instant, no quota used).
+    const lines = summarize(src.map((s) => s.snippet || '').join(' '), { k: 4, query });
+    summary.replaceChildren(h('p', { text: `Found ${counts}.` }), ...lines.map((l) => h('p', { text: l })));
+    return respond({ say: `I found ${counts}. ${lines[0] || 'Top result: ' + src[0].title + '.'}` });
   }
   const a = addAssistant('research synthesis');
   try {
@@ -125,7 +167,12 @@ export async function runResearch(query, focus, respond) {
     memory.addMessage('assistant', r.text);
     speak(r.text.split('\n')[0]);
   } catch (e) {
-    a.set(`I found ${counts}, but the summary failed: ${e.message || e[0]?.message}`);
-    setState('idle');
+    // Keyless summary from the sources themselves, with the reason the AI failed.
+    const lines = summarize(src.map((s) => s.snippet || '').join(' '), { k: 4, query });
+    const text = `${lines.length ? lines.map((l) => '- ' + l).join('\n') : `I found ${counts}.`}\n\n*AI summary unavailable: ${explainFailure(e)}*`;
+    a.set(text, src);
+    a.meta(`EV summariser · ${src.length} sources`);
+    summary.replaceChildren(h('div', { class: 'brief' }, md(text, src)));
+    speak(lines[0] || `I found ${counts}.`);
   }
 }

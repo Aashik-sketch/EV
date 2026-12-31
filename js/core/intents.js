@@ -115,8 +115,8 @@ export function parseIntent(raw, now = new Date()) {
   }
 
   // ---------- EV ----------
-  if ((m = text.match(/^(?:save|add|store|use)\s+(?:my\s+|this\s+)?(?:(groq|gemini|cerebras|openrouter|mistral|anthropic|claude)\s+)?(?:api\s+)?key\s*:?\s*(\S{20,})$/i))) return { type: 'savekey', hint: (m[1] || '').toLowerCase(), key: m[2] };
-  if (/^(?:gsk_|AIza|csk-|sk-or-|sk-ant-)\S{20,}$/.test(text)) return { type: 'savekey', hint: '', key: text };
+  if ((m = text.match(/^(?:save|add|store|use)\s+(?:my\s+|this\s+|the\s+)?(?:(groq|gemini|google|cerebras|openrouter|open router|nvidia|nim|hugging ?face|hf|opencode|open code|mistral|anthropic|claude|custom)\s+)?(?:api\s+)?(?:key|token)\s*(?:is|:|=)?\s*(\S{16,})$/i))) return { type: 'savekey', hint: (m[1] || '').toLowerCase().replace(/^google$/, 'gemini').replace(/^open router$/, 'openrouter').replace(/^open code$/, 'opencode').replace(/^hugging ?face$/, 'huggingface'), key: m[2] };
+  if (/^(?:gsk_|AIza|csk-|sk-or-|sk-ant-|nvapi-|hf_)\S{16,}$/.test(text)) return { type: 'savekey', hint: '', key: text };
   if (/^speak tamil$/.test(s)) return { type: 'lang', lang: 'ta' };
   if (/^speak english$/.test(s)) return { type: 'lang', lang: 'en' };
   if ((m = s.match(/^(?:start|enable|turn on|activate)\s+(?:the\s+)?(?:wake word|hey ev|always listening|listening for hey ev)$/))) return { type: 'wake', on: true };
@@ -197,7 +197,8 @@ export function parseIntent(raw, now = new Date()) {
   if ((m = s.match(/^(?:open|launch|start|run|fire up|bring up|show)\s+(.+)$/))) {
     if (!/\b(?:screen|screenshot)\b/.test(m[1])) return { type: 'open', target: m[1] };
   }
-  if ((m = s.match(/^(?:close|quit|exit|kill|shut down|shutdown)\s+(.+)$/))) return { type: 'close', target: m[1] };
+  if ((m = s.match(/^(?:force\s+(?:close|quit|stop)|kill|end task(?: for)?|terminate)\s+(.+)$/))) return { type: 'close', target: m[1], force: true };
+  if ((m = s.match(/^(?:close|quit|exit|shut down|shutdown)\s+(.+)$/))) return { type: 'close', target: m[1] };
 
   if ((m = text.match(/^(?:deep research(?: on| about)?|find everything (?:on|about)|find (?:research papers|papers|studies|research)(?: on| about)?|research papers (?:on|about)|papers (?:on|about)|find books (?:on|about)|books (?:on|about)|find videos (?:on|about)|videos (?:on|about)|research(?: on| about)?|investigate)\s+(.+)$/i))) {
     const focus = /book/.test(s) ? 'books' : /video/.test(s) ? 'videos' : /paper|stud/.test(s) ? 'papers' : 'all';

@@ -11,7 +11,7 @@ import { companion } from './companion.js';
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, h = {}, endTimer = null, maxTimer = null, voices = { en: null, ta: null };
-export const voice = { supported: !!SR, listening: false, mode: 'command', speaking: false, wakeOn: false, wakeEngine: 'off', onDevice: false };
+export const voice = { supported: !!SR, listening: false, mode: 'command', speaking: false, wakeOn: false, wakeEngine: 'off', onDevice: false, localEngine: false };
 
 export function initVoice(handlers) {
   h = handlers;
@@ -50,7 +50,19 @@ function makeRec(continuous) {
 }
 
 // ---------- command listening ----------
+// Push-to-talk through the companion's offline engine (faster-whisper): better with app names, no internet needed.
+// The result comes back as a companion event: "did" (desktop command done) or "command" (for EV to answer).
+const useLocalStt = () => companion.ok && (voice.localEngine || !!companion.wake?.local?.installed) && settings.get().sttEngine !== 'browser';
 export function startListening(mode = 'command', { prefix = '' } = {}) {
+  if (mode === 'command' && !prefix && useLocalStt()) {
+    stopSpeaking();
+    voice.listening = true; voice.mode = mode;
+    h.onState?.('listening', mode);
+    companion.call('listen', {}).catch((e) => { voice.listening = false; voice.localEngine = false; h.onError?.('Offline voice: ' + e.message + ' Using the browser.'); startListening(mode); });
+    clearTimeout(maxTimer);
+    maxTimer = setTimeout(() => { if (voice.listening) { voice.listening = false; h.onState?.('idle'); h.onNothing?.(); } }, 20e3);
+    return;
+  }
   if (!SR) { h.onError?.('Voice input needs Chrome or Edge.'); return; }
   pauseWake(true);
   stopSpeaking();
@@ -93,12 +105,14 @@ export function stopListening() { try { rec?.stop(); } catch { /* ignore */ } }
 let wk = null, events = null;
 export async function startWake(mode = 'on') {
   stopWake(false);
-  // 1. Windows companion: native, offline, the browser microphone stays closed.
-  if (companion.ok && companion.platform === 'win32') {
+  // 1. Companion: the offline EV voice engine (Vosk wake word + faster-whisper), or Windows speech as a fallback.
+  //    Works with the EV window closed; the browser microphone stays off.
+  const pref = settings.get().wakeEngine;
+  if (companion.ok && pref !== 'browser' && (companion.platform === 'win32' || voice.localEngine || companion.wake?.local?.installed)) {
     try {
-      const st = await companion.call('wake', { mode });
-      if (!st.error) { voice.wakeOn = true; voice.wakeEngine = 'windows'; h.onWake?.(true, 'windows'); return; }
-      h.onError?.('Windows speech: ' + st.error + ' Using the browser instead.');
+      const st = await companion.call('wake', { mode, engine: pref === 'windows' ? 'windows' : pref === 'local' ? 'local' : 'auto', lang: settings.get().lang === 'ta' ? 'ta' : 'auto' });
+      if (st.engine && st.engine !== 'off') { applyWakeStatus(st); return; }
+      if (st.error) h.onError?.('Offline "Hey EV": ' + st.error + ' Using the browser instead.');
     } catch (e) { /* fall through to the browser engine */ }
   }
   // 2. In the EV window: continuous recognition, restarted automatically, paused while EV speaks or is hidden.
@@ -151,24 +165,39 @@ function pauseWake(p) {
 }
 export function stopWake(tellCompanion = true) {
   if (wk) { wk.stopped = true; try { wk.r?.abort(); } catch { /* ignore */ } wk = null; }
-  if (tellCompanion && voice.wakeEngine === 'windows' && companion.ok) companion.call('wake', { mode: 'off' }).catch(() => {});
+  if (tellCompanion && /^(?:windows|local)$/.test(voice.wakeEngine) && companion.ok) companion.call('wake', { mode: 'off' }).catch(() => {});
   voice.wakeOn = false;
   voice.wakeEngine = 'off';
   h.onWake?.(false, 'off');
 }
 document.addEventListener('visibilitychange', () => { if (wk && !document.hidden) setTimeout(runWake, 300); });
 
-// Live events from the companion (Windows wake word). An idle SSE connection costs no CPU.
+function applyWakeStatus(st) {
+  voice.localEngine = !!st.local?.installed;
+  if (st.engine && st.engine !== 'off' && st.mode !== 'off') { voice.wakeOn = true; voice.wakeEngine = st.engine; h.onWake?.(true, st.engine === 'local' ? 'offline EV engine' : 'Windows speech'); }
+  else if (/^(?:windows|local)$/.test(voice.wakeEngine)) { voice.wakeOn = false; voice.wakeEngine = 'off'; h.onWake?.(false, 'off'); }
+  if (st.local?.error || st.windows?.error) h.onWakeError?.(st.local?.error || st.windows?.error);
+}
+export const wakeStatusText = () => (voice.wakeOn ? `on (${voice.wakeEngine === 'local' ? 'offline EV engine' : voice.wakeEngine})` : 'off');
+// Live events from the companion. An idle SSE connection costs no CPU.
+//  wake-heard: "Hey EV" heard, the engine is now recording the command
+//  heard: what was said     did: a desktop command was done     command: something for EV to answer
+//  wake: only the wake word was said, so EV listens     say: speak this     wake-status: engine state changed
 export function connectCompanionEvents() {
   if (events || !companion.ok) return;
+  const on = (type, fn) => events.addEventListener(type, (e) => { let d = {}; try { d = JSON.parse(e.data || '{}'); } catch { /* ignore */ } fn(d); });
   try {
     events = new EventSource(companion.base() + '/bridge/events');
-    events.addEventListener('wake', () => { h.onWakeHeard?.(); startListening('command'); });
-    events.addEventListener('hello', (e) => {
-      const st = JSON.parse(e.data || '{}');
-      if (st.running && st.mode !== 'off') { voice.wakeOn = true; voice.wakeEngine = 'windows'; h.onWake?.(true, 'windows'); }
-    });
-    events.onerror = () => { events?.close(); events = null; };
+    on('hello', applyWakeStatus);
+    on('wake-status', applyWakeStatus);
+    on('wake-heard', () => { h.onWakeHeard?.(); voice.listening = true; h.onState?.('listening', 'command'); });
+    on('listening', () => { voice.listening = true; h.onState?.('listening', 'command'); });
+    on('heard', (d) => { clearTimeout(maxTimer); voice.listening = false; h.onInterim?.(d.text || ''); });
+    on('did', (d) => { voice.listening = false; h.onState?.('idle'); h.onCompanionDid?.(d); });
+    on('command', (d) => { voice.listening = false; h.onState?.('idle'); if (d.text) h.onFinal?.(d.text); });
+    on('wake', () => { voice.listening = false; h.onWakeHeard?.(); startListening('command'); });
+    on('say', (d) => { if (d.text) speak(d.text); });
+    events.onerror = () => { events?.close(); events = null; setTimeout(() => companion.check().then(() => connectCompanionEvents()).catch(() => {}), 5000); };
   } catch { events = null; }
 }
 

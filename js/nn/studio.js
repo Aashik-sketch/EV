@@ -1,7 +1,7 @@
 // Neural Studio: describe a concept -> spec in milliseconds (or via AI) -> train in a worker -> watch it learn.
 import { localSpec, fromBuiltin, validateSpec, parseSpecJSON, SPEC_PROMPT, archSizes, exportPyTorch } from './spec.js';
 import { BUILTIN } from './datasets.js';
-import { complete, hasKeyed } from '../brain.js';
+import { complete, canThink, explainFailure } from '../brain.js';
 import { speak } from '../voice.js';
 import { h, openPanel, toast } from '../ui.js';
 
@@ -86,10 +86,27 @@ function drawLoss(cv) {
 async function makeSpec(concept, status) {
   const local = localSpec(concept);
   if (local) { status('Matched a built-in pattern instantly.'); return local; }
-  if (!hasKeyed()) { status('No AI key: using the closest built-in demo. Add a free Groq or Gemini key to design custom networks.'); return fromBuiltin('blobs', concept); }
+  if (!canThink()) { status('No AI route right now: training the closest built-in network. A free Groq or Gemini key, or EV Brain, designs custom ones.'); return fromBuiltin(closestBuiltin(concept), concept); }
   status('Designing a dataset and architecture with AI…');
-  const r = await complete({ system: SPEC_PROMPT, user: `Concept: ${concept}`, maxTokens: 2200, temperature: 0.4 });
-  return validateSpec(parseSpecJSON(r.text), concept);
+  try {
+    const r = await complete({ system: SPEC_PROMPT, user: `Concept: ${concept}`, maxTokens: 2200, temperature: 0.4 });
+    return validateSpec(parseSpecJSON(r.text), concept);
+  } catch (e) {
+    const why = Array.isArray(e) || e?.cls || e?.status != null ? explainFailure(e) : 'the AI design was not valid';
+    status(`AI design failed (${why.replace(/\.$/, '')}). Training the closest built-in network instead.`);
+    return fromBuiltin(closestBuiltin(concept), concept);
+  }
+}
+// Picks the built-in dataset whose shape best fits a free-text concept (used when no AI can design one).
+export function closestBuiltin(concept) {
+  const s = String(concept).toLowerCase();
+  const rules = [
+    [/\b(?:wave|periodic|oscillat|season|cycle|sin)/, 'sine'], [/\b(?:bell|normal|gaussian|peak)/, 'gauss'], [/\b(?:threshold|step|on.?off|switch)/, 'step'],
+    [/\b(?:predict|fit|regress|price|score|marks|temperature|curve|trend|how much|how many)/, 'parabola'],
+    [/\b(?:ring|inside|outside|radius|circle|distance)/, 'circle'], [/\b(?:grid|chess|checker|tile)/, 'checker'], [/\b(?:xor|opposite|either)/, 'xor'],
+    [/\b(?:and gate|both)/, 'and'], [/\b(?:cluster|group|segment|categor|types|kinds|species)/, 'blobs'], [/\b(?:pass|fail|spam|yes or no|binary|two classes|fraud|disease)/, 'moons'],
+  ];
+  return (rules.find(([re]) => re.test(s)) || [null, 'blobs'])[1];
 }
 
 export async function openStudio(concept = '') {
@@ -116,7 +133,7 @@ export async function openStudio(concept = '') {
     const c = input.value.trim();
     if (!c) { input.focus(); return; }
     const t0 = performance.now();
-    try { spec = await makeSpec(c, (t) => { status.textContent = t; }); } catch (e) { status.textContent = 'Could not design that network: ' + (e.message || e[0]?.message); return; }
+    try { spec = await makeSpec(c, (t) => { status.textContent = t; }); } catch (e) { status.textContent = 'Could not design that network: ' + (e.message || e[0]?.message) + '. Pick a preset above.'; return; }
     const sizes = archSizes(spec);
     const designMs = Math.round(performance.now() - t0);
     status.textContent = `${spec.title}. ${spec.explanation || ''}`;

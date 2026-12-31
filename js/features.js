@@ -1,31 +1,33 @@
 // Signature features: Syllabus Compiler, Counterexample Forge, Question Mutation Lab ("Multiverse"),
 // Explain-it-three-ways, Concept Time Machine ("Spider-Verse: meet your past self"), Lab-to-theory bridge.
-import { complete, hasKeyed } from './brain.js';
+import { complete, canThink, explainFailure, instantAnswer } from './brain.js';
 import { validateNet, findNode } from './core/conceptnets.js';
 import { addCourse } from './mastery-store.js';
 import { memory } from './memory.js';
 import { h, md, openPanel, toast } from './ui.js';
 
 async function aiJSON(system, user, maxTokens = 900, temperature = 0.4) {
-  const r = await complete({ system: system + '\nReply with JSON only.', user, maxTokens, temperature });
+  const r = await complete({ system: system + '\nReply with JSON only.', user, maxTokens, temperature }).catch((e) => { throw new Error(explainFailure(e)); });
   const t = r.text;
   const a = Math.min(...['{', '['].map((c) => t.indexOf(c)).filter((i) => i >= 0));
   const b = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']'));
   return JSON.parse(t.slice(a, b + 1));
 }
-const needKey = () => { if (!hasKeyed()) throw new Error('This needs a free AI key. Say "save key" and paste a Groq or Gemini key.'); };
+const needKey = () => { if (!canThink()) throw new Error('No AI route is free right now. The keyless AI allows about one request a minute; a free Groq or Gemini key, or EV Brain (run EV-setup), makes this instant.'); };
 
 // ---------- Syllabus Compiler ----------
 // Turns a course outline into a dependency graph of concepts, each with a core idea, materials and a test question.
 export async function compileSyllabus(text, title = '') {
-  let net;
-  if (hasKeyed()) {
-    const raw = await aiJSON(`Compile a university syllabus into a learning graph for a first-year engineering student.
+  let net, raw = null;
+  if (canThink()) {
+    raw = await aiJSON(`Compile a university syllabus into a learning graph for a first-year engineering student.
 {"title": string, "nodes": {"id": {"label": string, "layer": 0-4 (0 = foundations), "prereq": [ids], "idea": "one-sentence core idea",
  "objective": "what the exam expects the student to do",
  "materials": [{"type":"video|article|problem|book","title":string,"query":"search phrase"}],
  "q": {"text": "a tough conceptual question", "clues": ["gentle", "stronger"], "keys": ["3-6 keywords a correct answer contains"]}}}}
-Use 8 to 14 nodes, lowercase ids, prerequisites only to lower layers, faithful to the syllabus.`, `Title: ${title}\nSyllabus:\n${text.slice(0, 7000)}`, 3200);
+Use 8 to 14 nodes, lowercase ids, prerequisites only to lower layers, faithful to the syllabus.`, `Title: ${title}\nSyllabus:\n${text.slice(0, 7000)}`, 3200).catch(() => null);
+  }
+  if (raw) {
     net = validateNet(raw);
     for (const [id, n] of Object.entries(raw.nodes || {})) if (net.nodes[id] && n.objective) net.nodes[id].objective = String(n.objective).slice(0, 200);
   } else {
@@ -73,8 +75,19 @@ export async function mutate(question, concept = '') {
 
 // ---------- Explain it three ways ----------
 export async function threeWays(topic) {
-  needKey();
-  return aiJSON('Explain the concept three ways for a first-year student, then name the gap that only becomes obvious when you compare them.\n{"analogy": "vivid everyday or Spider-Man analogy, 3 sentences", "formal": "precise definition or law, with symbols", "worked": "a short worked example with numbers", "gap": "what the analogy hides", "check": "one question"}', topic, 800, 0.5);
+  if (!canThink()) return threeWaysOffline(topic, '');
+  return aiJSON('Explain the concept three ways for a first-year student, then name the gap that only becomes obvious when you compare them.\n{"analogy": "vivid everyday or Spider-Man analogy, 3 sentences", "formal": "precise definition or law, with symbols", "worked": "a short worked example with numbers", "gap": "what the analogy hides", "check": "one question"}', topic, 800, 0.5).catch((e) => threeWaysOffline(topic, e.message));
+}
+// Keyless: the formal view from Wikipedia; the other two views are prompts for the student to build themselves.
+async function threeWaysOffline(topic, why) {
+  const w = await instantAnswer(topic, 4000).catch(() => null);
+  return {
+    analogy: `${why ? `(AI unavailable: ${why}) ` : '(No AI route right now.) '}Your turn: finish the sentence "${topic} is like…" with something from daily life, then say where the comparison breaks.`,
+    formal: w ? `${w.text} *(${w.source})*` : `Look up the precise definition of ${topic} in your textbook.`,
+    worked: `Pick the smallest numbers that make ${topic} non-trivial and work one case by hand, step by step.`,
+    gap: 'Analogies hide limits and edge cases; check where yours stops matching the formal definition.',
+    check: `What would change if one assumption behind ${topic} were false?`,
+  };
 }
 export async function openThreeWays(topic) {
   const body = h('div', {}, h('p', { class: 'dim', text: 'Thinking three ways…' }));
@@ -107,7 +120,7 @@ export async function timeMachine(topic) {
   const body = h('div', { class: 'three two' }, h('section', {}, h('h4', { text: `You, ${new Date(past.at).toLocaleDateString()}` }), h('p', { text: past.text })), h('section', {}, h('h4', { text: `You, ${new Date(now.at).toLocaleDateString()}` }), h('p', { text: now.text })));
   const extra = h('div', {});
   openPanel(`Spider-Verse · ${topic}`, h('div', {}, body, extra), true);
-  if (hasKeyed()) {
+  if (canThink()) {
     try {
       const j = await aiJSON('Compare two explanations of the same concept by the same student at different times. {"gained": ["ideas the newer one has"], "lost": ["ideas only the older one had"], "still_missing": ["key ideas neither has"], "bridge": "one question that makes them connect old and new understanding"}', `Concept: ${topic}\nOLDER:\n${past.text}\n\nNEWER:\n${now.text}`, 500, 0.2);
       extra.append(h('div', { class: 'synth' }, h('p', {}, h('b', { text: 'Gained: ' }), (j.gained || []).join('; ') || '—'), h('p', {}, h('b', { text: 'Still missing: ' }), (j.still_missing || []).join('; ') || '—'), h('p', {}, h('b', { text: 'Bridge question: ' }), j.bridge || '')));

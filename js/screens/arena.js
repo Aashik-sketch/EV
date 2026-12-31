@@ -6,7 +6,7 @@ import { recommend } from '../core/bkt.js';
 import { stage, upgrade } from '../mastery/learner.js';
 import { ERROR_LABEL, ERROR_FIX } from '../mastery/errordna.js';
 import { mutate, saveExplanation } from '../features.js';
-import { hasKeyed } from '../brain.js';
+import { canThink } from '../brain.js';
 import { speak } from '../voice.js';
 import { memory } from '../memory.js';
 import { h, openPanel, toast } from '../ui.js';
@@ -53,7 +53,7 @@ export async function openArena(courseId = null, { rehearsal = false } = {}) {
   } });
   const next = h('button', { text: 'Next question', hidden: true, onclick: () => openArena(cid, { rehearsal }) });
   const multi = h('button', { text: 'Multiverse variant', onclick: async () => {
-    if (!hasKeyed()) { toast('Multiverse variants need a free AI key.', 'warn'); return; }
+    if (!canThink()) { toast('Multiverse variants need an AI route: a free key, EV Brain, or wait a minute for the keyless AI.', 'warn'); return; }
     multi.disabled = true;
     try {
       const v = (await mutate(node.q.text, node.label))[0];

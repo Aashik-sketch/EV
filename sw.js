@@ -1,7 +1,7 @@
 // Offline shell: cache the app's own files; never cache API, AI or companion traffic.
-const CACHE = 'ev-v3';
+const CACHE = 'ev-v4';
 const SHELL = ['/', '/index.html', '/css/ev.css', '/manifest.webmanifest', '/assets/icon.svg',
-  '/js/app.js', '/js/ui.js', '/js/panels.js', '/js/actions.js', '/js/brain.js', '/js/agents.js', '/js/voice.js', '/js/memory.js', '/js/settings.js',
+  '/js/app.js', '/js/ui.js', '/js/panels.js', '/js/actions.js', '/js/brain.js', '/js/llm/registry.js', '/js/agents.js', '/js/voice.js', '/js/memory.js', '/js/settings.js',
   '/js/companion.js', '/js/research.js', '/js/calendar.js', '/js/vision.js', '/js/tools.js', '/js/analyze.js', '/js/reader.js', '/js/tutor.js',
   '/js/study.js', '/js/conceptnet.js', '/js/datalab.js', '/js/create.js', '/js/hologram.js',
   '/js/core/intents.js', '/js/core/mathx.js', '/js/core/bm25.js', '/js/core/ics.js', '/js/core/sites.js', '/js/core/lang.js', '/js/core/classifier.js',

@@ -1,6 +1,6 @@
 // Data Lab: paste or drop a table and EV, like a teacher friend, points out what is unusual and what it might mean.
 import { analyseTable } from './core/anomaly.js';
-import { complete, hasKeyed } from './brain.js';
+import { complete, hasKeyed, explainFailure } from './brain.js';
 import { speak } from './voice.js';
 import { h, md, openPanel, toast } from './ui.js';
 
@@ -61,7 +61,7 @@ export function openDataLab(text = '') {
       });
       box.replaceChildren(md(a.text));
       speak(a.text.split(/(?<=[.!?])\s/).slice(0, 2).join(' '));
-    } catch (e) { box.replaceChildren(h('p', { class: 'dim', text: 'Explanation unavailable right now.' })); }
+    } catch (e) { box.replaceChildren(h('p', { class: 'dim', text: 'AI explanation unavailable: ' + explainFailure(e) + ' The findings above are computed on this device.' })); }
   };
   const file = h('input', { type: 'file', accept: '.csv,.tsv,.txt', class: 'hidden' });
   file.addEventListener('change', async () => { if (file.files[0]) { input.value = await file.files[0].text(); run(); } });

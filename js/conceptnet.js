@@ -4,7 +4,7 @@ import { NETS, findNet, NET_PROMPT, validateNet } from './core/conceptnets.js';
 import { mastery, newState, recommend, summary } from './core/bkt.js';
 import { states as courseStates, addCourse, courses as allCourses } from './mastery-store.js';
 import { stage, upgrade } from './mastery/learner.js';
-import { complete, hasKeyed } from './brain.js';
+import { complete, canThink, explainFailure } from './brain.js';
 import { memory } from './memory.js';
 import { startQuiz } from './tutor.js';
 import { h, openPanel, toast } from './ui.js';
@@ -20,9 +20,13 @@ async function loadNet(topic) {
   const key = 'net.' + topic.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40);
   const cached = all[key] || (await memory.get(key));
   if (cached) return { id: key, net: cached };
-  if (!hasKeyed()) return { id: 'arrays', net: NETS.arrays, note: `No AI key: showing the built-in Arrays network. Save a free key to build one for "${topic}".` };
-  const r = await complete({ system: NET_PROMPT, user: `Topic: ${topic}`, maxTokens: 2200, temperature: 0.4 });
-  const net = validateNet(JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1)));
+  const builtin = (why) => ({ id: 'arrays', net: NETS.arrays, note: `${why}: showing the built-in Arrays network. A free Groq or Gemini key, or EV Brain, builds one for "${topic}".` });
+  if (!canThink()) return builtin('No AI route right now');
+  let net;
+  try {
+    const r = await complete({ system: NET_PROMPT, user: `Topic: ${topic}`, maxTokens: 2200, temperature: 0.4 });
+    net = validateNet(JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1)));
+  } catch (e) { return builtin(Array.isArray(e) || e?.cls ? 'AI unavailable (' + explainFailure(e).replace(/\.$/, '') + ')' : 'The AI network was not valid'); }
   await addCourse(key, net);
   return { id: key, net };
 }

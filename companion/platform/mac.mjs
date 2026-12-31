@@ -34,7 +34,12 @@ export async function runningApps() {
   return [...names];
 }
 export const openApp = (app) => run('open', ['-a', app]);
-export const quitApp = (app) => osa(['on run argv', 'tell application (item 1 of argv) to quit', 'end run'], [app]);
+export async function quitApp(app, { force = false } = {}) {
+  if (force) { await run('pkill', ['-x', app]).catch(() => {}); return { closed: true, forced: true }; }
+  await osa(['on run argv', 'tell application (item 1 of argv) to quit', 'end run'], [app]);
+  return { closed: true };
+}
+export const say = (text) => run('say', [String(text).slice(0, 600)], { timeout: 60000 }).catch(() => {});
 export const openUrl = (url) => run('open', [url]);
 
 export async function frontmost() {

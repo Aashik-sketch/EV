@@ -35,6 +35,45 @@ export const APP_ALIASES = {
   xcode: 'Xcode', 'app store': 'App Store', 'activity monitor': 'Activity Monitor', keynote: 'Keynote', pages: 'Pages', numbers: 'Numbers',
 };
 
+// Extra spoken names for Windows apps ("word" is "Word" on Windows, "Microsoft Word" on a Mac).
+export const WIN_ALIASES = {
+  'file explorer': 'File Explorer', explorer: 'File Explorer', files: 'File Explorer', 'my computer': 'File Explorer', 'this pc': 'File Explorer', 'my files': 'File Explorer',
+  'task manager': 'Task Manager', 'control panel': 'Control Panel', cmd: 'Command Prompt', 'command prompt': 'Command Prompt', powershell: 'Windows PowerShell',
+  terminal: 'Terminal', 'windows terminal': 'Terminal', edge: 'Microsoft Edge', 'microsoft edge': 'Microsoft Edge', store: 'Microsoft Store', 'microsoft store': 'Microsoft Store',
+  paint: 'Paint', 'ms paint': 'Paint', 'snipping tool': 'Snipping Tool', 'snip': 'Snipping Tool', camera: 'Camera', photos: 'Photos', clock: 'Clock', alarm: 'Clock', alarms: 'Clock',
+  word: 'Word', 'ms word': 'Word', 'microsoft word': 'Word', excel: 'Excel', 'ms excel': 'Excel', powerpoint: 'PowerPoint', ppt: 'PowerPoint', outlook: 'Outlook', onenote: 'OneNote',
+  teams: 'Microsoft Teams', calc: 'Calculator', calculator: 'Calculator', settings: 'Settings', 'windows settings': 'Settings', notepad: 'Notepad', vlc: 'VLC media player',
+  'vs code': 'Visual Studio Code', vscode: 'Visual Studio Code', code: 'Visual Studio Code', chrome: 'Google Chrome', 'google chrome': 'Google Chrome', copilot: 'Copilot',
+  'device manager': 'Device Manager', 'sticky notes': 'Sticky Notes', 'media player': 'Media Player', 'sound recorder': 'Sound Recorder', 'phone link': 'Phone Link',
+};
+
+// All plausible apps for a spoken name, best first: [{app, score}]. Scores: 100 exact, 80+ prefix, 60+ contains, <60 fuzzy.
+export function rankApps(target, apps, usage = {}) {
+  const raw = String(target).toLowerCase().trim().replace(/^(?:the|my|up)\s+/, '').replace(/\s+(?:app|application|program|window)$/, '');
+  const spoken = [...new Set([raw, APP_ALIASES[raw], WIN_ALIASES[raw]].filter(Boolean))];
+  const wants = spoken.map((x) => [norm(x), words(x)]).filter(([x]) => x);
+  const out = [];
+  for (const app of apps || []) {
+    const n = norm(app), nw = words(app);
+    if (!n) continue;
+    let best = 0;
+    for (const [t, tw] of wants) {
+      let s = 0;
+      if (n === t) s = 100;
+      else if (n.startsWith(t) && t.length >= 2) s = 85 - Math.min(20, (n.length - t.length) * 0.5);
+      else if (n.includes(t) && t.length >= 3) s = 66 - Math.min(20, (n.length - t.length) * 0.4);
+      else if (n.length >= 4 && ` ${tw} `.includes(` ${nw} `)) s = 55; // "microsoft word" -> Word, but "photoshop" is not Photos
+      else {
+        const sim = 1 - levenshtein(n, t) / Math.max(n.length, t.length);
+        if (sim > 0.72) s = 75 * sim - 5; // "spotfy" -> Spotify
+      }
+      if (s > best) best = s;
+    }
+    if (best > 0) out.push({ app, score: best + Math.min(8, (usage[app] || 0) * 0.5) });
+  }
+  return out.sort((a, b) => b.score - a.score || a.app.length - b.app.length);
+}
+
 export const SEARCH_ENGINES = {
   google: 'https://www.google.com/search?q=', youtube: 'https://www.youtube.com/results?search_query=',
   github: 'https://github.com/search?q=', wikipedia: 'https://en.wikipedia.org/w/index.php?search=',
@@ -43,6 +82,7 @@ export const SEARCH_ENGINES = {
   news: 'https://news.google.com/search?q=', stackoverflow: 'https://stackoverflow.com/search?q=', leetcode: 'https://leetcode.com/problemset/?search=',
 };
 
+const words = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 export function norm(s) {
   return String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 }
@@ -63,8 +103,13 @@ export function levenshtein(a, b) {
   return prev[n];
 }
 
-// Best installed-app match for a spoken name. usage: {appName: count} learned from history.
 export function matchApp(target, apps, usage = {}) {
+  const r = rankApps(target, apps, usage)[0];
+  return r && r.score >= 30 ? r.app : null;
+}
+
+// v2 matcher kept for reference in tests.
+export function matchAppV2(target, apps, usage = {}) {
   const t = norm(target);
   if (!t || !apps?.length) return null;
   let best = null, bestScore = 0;

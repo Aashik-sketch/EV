@@ -6,7 +6,7 @@ import { memory } from './memory.js';
 import { parseIntent, parseWhen, cleanCommand, isFactual } from './core/intents.js';
 import { normalizeCommand, isTamil, t as tr } from './core/lang.js';
 import { IntentClassifier, SEED_EXAMPLES, SLOTLESS } from './core/classifier.js';
-import { hasKeyed, arms, stream, deepThink, instantAnswer, systemPrompt, splitAction, warmUp, complete } from './brain.js';
+import { hasKeyed, arms, stream, deepThink, instantAnswer, offlineAnswer, explainFailure, probeLocal, findLocal, systemPrompt, splitAction, warmUp, complete } from './brain.js';
 import { initVoice, voice, startListening, stopListening, speak, stopSpeaking, SpeechStream, startWake, stopWake, connectCompanionEvents } from './voice.js';
 import { initPower, onPower } from './power.js';
 import { companion } from './companion.js';
@@ -55,7 +55,8 @@ function respond(r) {
 }
 
 function showInstant(inst, note = 'instant') {
-  ui.say(inst.text, { meta: `${inst.source} · ${note}`, card: inst.url ? ui.linkCard([{ title: inst.title || inst.source, url: inst.url, meta: inst.source }]) : null });
+  const links = inst.sources?.length ? inst.sources.slice(0, 4).map((r) => ({ title: r.title || r.url, url: r.url, meta: r.source || 'web' })) : inst.url ? [{ title: inst.title || inst.source, url: inst.url, meta: inst.source }] : null;
+  ui.say(inst.text, { meta: `${inst.source} · ${note}`, card: links ? ui.linkCard(links) : null });
   memory.addMessage('assistant', inst.text, { provider: inst.source });
   speak(inst.text);
 }
@@ -71,11 +72,7 @@ async function askAI(q, { deep = false, factual = false, lang = 'en' } = {}) {
     if (c) { ui.trace('CACHE', 'hit'); return respond({ say: c.answer, meta: `memory · ${c.provider}` }); }
   }
   const instantP = factual || !hasKeyed() ? instantAnswer(q).catch(() => null) : null;
-  if (!arms().length) {
-    const inst = await (instantP || instantAnswer(q).catch(() => null));
-    if (inst) return showInstant(inst);
-    return respond({ say: 'The free keyless AI is cooling down (one question per 45 seconds). Say "save key" and paste a free Groq key for instant answers.', card: ui.buttonCard('Open settings', openSettings) });
-  }
+  if (!arms().length) return answerWithoutAI(q, null, instantP);
   const t0 = performance.now();
   const a = ui.addAssistant(deep ? 'deep think' : 'thinking…');
   const speech = new SpeechStream();
@@ -118,12 +115,24 @@ async function askAI(q, { deep = false, factual = false, lang = 'en' } = {}) {
     if (ctrl.signal.aborted) { a.set('(stopped)'); ui.setState('idle'); return; }
     a.el.remove();
     if (usedInstant) return;
-    const inst = await (instantP || instantAnswer(q).catch(() => null));
     if (ctrl.signal.aborted) return;
-    if (inst) return showInstant(inst);
-    respond({ say: 'Every AI provider is busy right now. Shall I search Google instead?' });
-    ctx.confirm = () => runAction({ type: 'search', query: q, engine: 'google' }, ctx);
+    return answerWithoutAI(q, errs, instantP);
   }
+}
+// EV always answers: when no AI route works it searches the web and summarises (like a classic voice assistant),
+// and says in plain words why the AI failed (for example "Groq: daily free limit reached").
+async function answerWithoutAI(q, errs, instantP) {
+  const why = errs ? explainFailure(errs) : '';
+  if (why) ui.trace('AI FAILED', why, true);
+  const inst = (instantP && (await instantP)) || (await offlineAnswer(q).catch(() => null));
+  const note = errs ? 'web answer · AI unavailable' : 'web answer · no AI route free right now';
+  if (inst) {
+    showInstant(inst, note);
+    if (why) ui.toast(why + ' Settings → "Test my keys" shows every key.', 'warn');
+    return;
+  }
+  respond({ say: `I could not reach any AI${why ? ` (${why.replace(/\.$/, '')})` : ''} and the web search found nothing. Shall I search Google?`, card: ui.buttonCard('Test my keys', openSettings) });
+  ctx.confirm = () => runAction({ type: 'search', query: q, engine: 'google' }, ctx);
 }
 
 async function agentsTask(task) {
@@ -376,6 +385,9 @@ async function boot() {
       if (t) respond(await runAction({ type: 'type', text: t }, ctx).catch((e) => ({ say: e.message })));
     },
     onError: (m) => ui.toast(m, 'warn'),
+    // The companion already did a desktop command heard by the offline engine (and speaks the reply via "say").
+    onCompanionDid: (d) => { activity(); ui.addUser(d.text); ui.setLive(''); ui.trace('DESKTOP', d.type || 'done', true); if (d.say) { ui.say(d.say, { meta: 'companion · offline voice' }); memory.addMessage('user', d.text); memory.addMessage('assistant', d.say); } },
+    onWakeError: (m) => ui.trace('WAKE', m),
   });
   if (settings.get().hologram) initHologram(ui.$('#holo'));
   new MutationObserver(() => hologramActive(document.body.dataset.state !== 'idle')).observe(document.body, { attributes: true, attributeFilter: ['data-state'] });
@@ -422,6 +434,7 @@ async function boot() {
     if (type === 'read') ctx.read(payload?.selection ? 'selection' : 'page');
   });
   document.addEventListener('ev-say', (e) => respond({ say: e.detail }));
+  document.addEventListener('ev-command', (e) => handle(e.detail));
   document.addEventListener('ev-nudge', (e) => { ui.toast(e.detail, 'alert'); speak(e.detail); });
   document.addEventListener('paste', (e) => {
     const el = document.activeElement;
@@ -437,7 +450,8 @@ async function boot() {
   ui.setState('idle');
   refreshHud();
   activity();
-  companion.check().then(() => { refreshHud(); connectCompanionEvents(); applyWake(); });
+  companion.check().then(() => { refreshHud(); connectCompanionEvents(); applyWake(); findLocal(true).then(refreshHud).catch(() => {}); });
+  probeLocal().catch(() => {});
   battery((b) => { lastBattery = b; applyPower(b); applyWake(); refreshHud(); }).catch(() => {});
   applyPower(null);
   weather().then((w) => ui.$('#weather').replaceChildren(ui.h('b', { text: `${w.temp}°` }), ui.h('span', { text: ` ${w.text}` }), ui.h('small', { text: `${w.place} · ${w.today.min}–${w.today.max}° · rain ${w.today.rain}%` }))).catch(() => {});
@@ -449,7 +463,7 @@ async function boot() {
   const qs = new URLSearchParams(location.search);
   if (qs.get('listen') === '1') setTimeout(listenToggle, 400);
   if (qs.get('do')) setTimeout(() => handle(qs.get('do')), 600);
-  if (!memory.count) ui.say(`Good ${partOfDay()}! I'm E.V., your study partner. Say "Hey EV" or press \` and talk, in English or Tamil. Start with "train me", "analyse my screen" or "make a nn of arrays". To make me instant, say "save key" and paste a free Groq key.`);
+  if (!memory.count) ui.say(`Good ${partOfDay()}! I'm E.V., your study partner. Say "Hey EV" or press \` and talk, in English or Tamil. Start with "train me", "analyse my screen" or "make a nn of arrays". I answer even without a key; a free Groq or Gemini key, or the offline EV Brain, makes me smarter.`);
 }
 
 boot().catch((e) => { console.error(e); ui.toast('Startup error: ' + e.message, 'warn'); });

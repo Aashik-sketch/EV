@@ -278,3 +278,5 @@ body.lowpower .holo { display: none; }
 .vault .x.ok { color: var(--green); }
 .syncbox .nn-input { min-width: 220px; }
 @media (max-width: 780px) { .radar-grid, .city-grid, .three, .three.two { grid-template-columns: 1fr; } }
+/* v4: key test report */
+.keys-report li.ok b { color: var(--green); } .keys-report li.bad b { color: var(--amber); } .keys-report small { display: block; margin-left: 18px; }

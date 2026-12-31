@@ -24,20 +24,16 @@ export const DEFAULTS = {
   supabaseAnon: '',
   syncEmail: '',
   persona: 'buddy',      // buddy | coach | professor
-  keys: { groq: '', gemini: '', cerebras: '', openrouter: '', mistral: '', anthropic: '' },
-  models: {
-    groq: 'llama-3.3-70b-versatile',
-    groqVision: 'meta-llama/llama-4-scout-17b-16e-instruct',
-    gemini: 'gemini-2.5-flash',
-    cerebras: 'llama-3.3-70b',
-    openrouter: 'meta-llama/llama-3.3-70b-instruct:free',
-    mistral: 'mistral-small-latest',
-    anthropic: 'claude-sonnet-4-5',
-    ollama: 'llama3.2',
-  },
-  useOllama: false,
+  keys: { groq: '', gemini: '', cerebras: '', openrouter: '', nvidia: '', huggingface: '', opencode: '', mistral: '', anthropic: '', custom: '' },
+  customBase: '',        // any OpenAI-compatible API, e.g. https://api.together.xyz/v1
+  customModel: '',
+  useLocal: 'auto',      // auto: use Ollama / LM Studio / Jan / llama.cpp when running on this laptop
+  sttEngine: 'auto',     // auto | local (offline faster-whisper through the companion) | browser
+  wakeEngine: 'auto',    // auto | local (openWakeWord/Vosk) | windows (System.Speech) | browser
+  models: { anthropic: 'claude-sonnet-4-5' }, // other providers: discovered per key (fixed names were why keys "failed")
+  v: 4,
   usePollinations: true,
-  race: true,
+  race: false,           // send each question to one route at a time: free quotas last much longer
   fastBudgetMs: 1500,
   companionUrl: 'http://127.0.0.1:7777',
   icsUrl: '',
@@ -63,8 +59,16 @@ function merge(base, over) {
 function load() {
   try {
     const saved = localStorage.getItem(KEY) ?? localStorage.getItem('jarvis.settings.v1'); // carry settings over from JARVIS
-    const s = merge(DEFAULTS, JSON.parse(saved || '{}'));
+    const raw = JSON.parse(saved || '{}');
+    const s = merge(DEFAULTS, raw);
     if (s.leadMinutes === 5) s.leadMinutes = 10;
+    if (saved && !(raw.v >= 4)) { // from EV 3: drop saved fixed model names (many were retired) and stop racing (it doubled quota use)
+      s.models = { anthropic: s.models?.anthropic || DEFAULTS.models.anthropic };
+      s.race = false;
+      delete s.useOllama;
+      s.v = 4;
+      localStorage.setItem(KEY, JSON.stringify(s));
+    }
     if (typeof s.lang !== 'string' || !['auto', 'en', 'ta'].includes(s.lang)) { s.speechLang = s.lang || 'en-IN'; s.lang = 'auto'; }
     return s;
   } catch { return merge(DEFAULTS, {}); }
@@ -89,16 +93,11 @@ export const settings = {
   onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 };
 
-// "save key gsk_..." : recognise the provider from the key's shape and add it to that provider's pool.
-const SHAPES = [
-  [/^gsk_[A-Za-z0-9]{20,}$/, 'groq'], [/^AIza[0-9A-Za-z_-]{30,}$/, 'gemini'], [/^csk-[A-Za-z0-9]{20,}$/, 'cerebras'],
-  [/^sk-or-[A-Za-z0-9-]{20,}$/, 'openrouter'], [/^sk-ant-[A-Za-z0-9_-]{20,}$/, 'anthropic'],
-];
+// "save key gsk_..." : recognise the provider from the key's shape (or the name you said) and add it to that pool.
+import { detectProvider } from './llm/registry.js';
 export function saveKey(raw, hint = '') {
-  const key = String(raw).trim();
-  let provider = SHAPES.find(([re]) => re.test(key))?.[1];
-  const named = { claude: 'anthropic' }[hint] || hint;
-  if (!provider && current.keys[named] !== undefined && named && /^[A-Za-z0-9_\-]{20,200}$/.test(key)) provider = named;
+  const key = String(raw).trim().replace(/^["']|["']$/g, '');
+  const provider = detectProvider(key, String(hint).toLowerCase().trim());
   if (!provider) return null;
   const pool = splitKeys(current.keys[provider]);
   if (!pool.includes(key)) pool.push(key);

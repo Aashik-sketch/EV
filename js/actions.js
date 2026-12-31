@@ -38,35 +38,63 @@ export async function openUrl(url, label = '') {
   return { opened: false, card: buttonCard(`Open ${label || new URL(url).hostname}`, () => window.open(url, '_blank', 'noopener'), 'Your browser blocked the automatic pop-up') };
 }
 
-async function open(target) {
-  const parts = target.split(/\s*(?:,|\band\b|&)\s*/).filter(Boolean);
-  const list = parts.length > 1 && parts.every((p) => resolve(p)) ? parts : [target];
-  const done = [], cards = [];
-  for (const p of list) {
-    const r = resolve(p);
-    if (!r) return list.length === 1 ? null : { say: `I opened ${done.join(' and ')}, but I couldn't find ${p}.` };
-    if (r.kind === 'app') {
-      await companion.call('open-app', { name: r.name });
-      memory.bumpUsage(r.name);
-      done.push(r.name);
-    } else {
-      const o = await openUrl(r.url, r.label);
-      if (o.card) cards.push(o.card);
-      done.push(r.label);
+// Opening: the companion matches what you said against every app on the laptop (Start menu, Store apps, desktop
+// shortcuts, built-in tools) with fuzzy, alias-aware ranking, so "open spotfy" or "open word" work.
+function suggestCard(names, verb) {
+  return h('div', { class: 'row' }, names.map((n) => h('button', { class: 'chipbtn', text: `${verb} ${n}`, onclick: () => document.dispatchEvent(new CustomEvent('ev-command', { detail: `${verb.toLowerCase()} ${n}` })) })));
+}
+async function openOne(p) {
+  if (companion.ok && !toUrl(p)) {
+    try {
+      const r = await companion.call('open-app', { spoken: p });
+      if (r.app) memory.bumpUsage(r.app);
+      return { label: r.app || p };
+    } catch (e) {
+      if (e.status !== 404) throw e;
+      const web = resolve(p);
+      if (web?.kind === 'url') { const o = await openUrl(web.url, web.label); return { label: web.label, card: o.card }; }
+      return { missing: p, suggestions: e.suggestions || [] };
     }
   }
-  return { say: cards.length ? `Here is ${done.join(' and ')}. Tap to open it.` : `Opening ${done.join(' and ')}.`, card: cards[0] };
+  const r = resolve(p);
+  if (!r) return { missing: p, suggestions: [] };
+  if (r.kind === 'app') { await companion.call('open-app', { name: r.name }); memory.bumpUsage(r.name); return { label: r.name }; }
+  const o = await openUrl(r.url, r.label);
+  return { label: r.label, card: o.card };
+}
+async function open(target) {
+  const parts = target.split(/\s*(?:,|\band\b|&)\s*/).filter(Boolean);
+  const list = parts.length > 1 ? parts : [target];
+  const done = [], cards = [], missed = [];
+  for (const p of list) {
+    const r = await openOne(p);
+    if (r.missing) missed.push(r); else { done.push(r.label); if (r.card) cards.push(r.card); }
+  }
+  if (!done.length && list.length === 1 && !companion.ok && !missed[0].suggestions.length) return null; // let the AI or search handle it
+  const sug = missed.flatMap((m) => m.suggestions).slice(0, 3);
+  const miss = missed.length ? ` I couldn't find ${missed.map((m) => m.missing).join(' or ')} on this laptop${sug.length ? `. Did you mean ${sug.join(' or ')}?` : '.'}` : '';
+  const say = (done.length ? (cards.length ? `Here is ${done.join(' and ')}. Tap to open it.` : `Opening ${done.join(' and ')}.`) : '') + miss;
+  return { say: say.trim() || `I couldn't find ${target}.`, card: cards[0] || (sug.length ? suggestCard(sug, 'Open') : null), confirm: !done.length && sug.length ? () => openOne(sug[0]).then((r) => ({ say: `Opening ${r.label}.` })) : undefined };
 }
 
-async function close(target) {
-  if (!companion.ok) return { say: 'Closing apps needs the EV companion on this laptop. On Windows, double-click EV.cmd; it starts the companion and opens me.' };
-  const st = await companion.call('running');
-  const t = target.replace(/^(?:the|my)\s+/, '').replace(/\s+(?:app|application)$/, '');
+// Closing: polite close of every window first (apps can ask to save), then a check. "Force close X" ends the process.
+async function close(target, force = false) {
+  if (!companion.ok) return { say: 'Closing apps needs the EV companion on this laptop. On Windows, double-click EV-setup.cmd once, then EV.cmd; it starts the companion and opens me.' };
+  const t = target.replace(/^(?:the|my)\s+/, '').replace(/\s+(?:app|application|window)$/, '');
   if (/^(?:all|everything|all apps)$/.test(t)) return { say: 'I will not quit every app at once. Name the one you want closed.' };
-  const app = (APP_ALIASES[t] && matchApp(APP_ALIASES[t], st.running || [])) || matchApp(t, st.running || []);
-  if (!app) return { say: `${target} doesn't seem to be running.` };
-  const run = async () => { await companion.call('quit-app', { name: app }); return { say: `${app} closed.` }; };
-  if (app === 'Google Chrome' && /Chrome/.test(navigator.userAgent)) return { say: 'Quitting Chrome will close me too, unless I am installed as an app. Say yes to confirm.', confirm: run };
+  const run = async () => {
+    try {
+      const r = await companion.call('quit-app', { spoken: t, force });
+      if (r.inTray) return { say: `${r.app} closed its window but is still running in the background. Say "force close ${r.app}" to end it.` };
+      if (r.stillRunning) return { say: `${r.app} is still open; it may be asking you to save. Say "force close ${r.app}" to end it.` };
+      return { say: `${r.app} ${r.forced ? 'ended' : 'closed'}.` };
+    } catch (e) {
+      if (e.status !== 404) return { say: e.message };
+      const sug = e.suggestions || [];
+      return { say: `${target} doesn't seem to be open.${sug.length ? ` Open now: ${sug.join(', ')}.` : ''}`, card: sug.length ? suggestCard(sug, 'Close') : null };
+    }
+  };
+  if (/^(?:google )?chrome$|^(?:microsoft )?edge$/.test(t) && /Chrome|Edg\//.test(navigator.userAgent)) return { say: 'Closing the browser closes me too, unless I am installed as an app. Say yes to confirm.', confirm: run };
   return run();
 }
 
@@ -158,7 +186,7 @@ export async function runAction(it, ctx) {
     case 'agents': ctx.agents(it.task); return { say: '', silent: true };
     case 'claude': ctx.claude(it.prompt, it.withScreen); return { say: '', silent: true };
     case 'open': return open(it.target);
-    case 'close': return close(it.target);
+    case 'close': return close(it.target, !!it.force);
     case 'type': return typeText(it.text);
     case 'dictate': ctx.startDictation(); return { say: '', silent: true };
     case 'search': {

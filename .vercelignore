@@ -7,3 +7,5 @@ src
 supabase
 node_modules
 EV.cmd
+voice
+EV-setup.cmd
